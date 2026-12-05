@@ -7,6 +7,7 @@ import { WIDGET_HTML } from '../widgets/widgets.generated'
 import type { AuthUser } from './auth'
 import type { Database } from './db'
 import { MCP_INSTRUCTIONS } from './mcp-instructions'
+import { MCP_SERVER_INFO } from './mcp-server-card'
 import { getTools, serializeToolResult } from './mcp-tools'
 import { appRouter } from './router'
 
@@ -96,10 +97,10 @@ export async function handleMcpRequest(
 	user: AuthUser,
 	env: Cloudflare.Env
 ): Promise<Response> {
-	const server = new McpServer(
-		{ name: 'macromaxxing', version: '1.0.0' },
-		{ jsonSchemaValidator: new CfWorkerJsonSchemaValidator(), instructions: MCP_INSTRUCTIONS }
-	)
+	const server = new McpServer(MCP_SERVER_INFO, {
+		jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
+		instructions: MCP_INSTRUCTIONS
+	})
 
 	const caller = appRouter.createCaller({ db, user, env })
 

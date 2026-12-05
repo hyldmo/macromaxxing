@@ -532,6 +532,12 @@ POST   /api/mcp                                       # MCP server (Clerk OAuth 
 GET    /.well-known/oauth-protected-resource/api/mcp  # RFC 9728 metadata (public, points at Clerk auth server)
 GET    /.well-known/oauth-protected-resource          # Same document, for clients that probe the root
 GET    /.well-known/oauth-authorization-server        # RFC 8414 metadata (proxies Clerk FAPI, scopes_supported narrowed to MCP_OAUTH_SCOPES, public)
+GET    /.well-known/ai-catalog.json                   # AI Catalog (public): one entry pointing at the MCP Server Card
+GET    /api/mcp/server-card                           # MCP Server Card, SEP-2127 (public): name, version, endpoint, protocol versions.
+                                                      #   Its own Pages Function, so it never reaches the Hono auth path. Both
+                                                      #   documents live in workers/functions/lib/mcp-server-card.ts, which also owns
+                                                      #   MCP_SERVER_INFO (the serverInfo /api/mcp reports) and reads the protocol
+                                                      #   versions from the SDK's SUPPORTED_PROTOCOL_VERSIONS
 ```
 
 `ingredient.findOrCreate` - Checks DB for existing ingredient (case-insensitive, auto-normalizes to Start Case), then tries USDA API, falls back to AI if not found. Returns `{ ingredient, source: 'existing' | 'usda' | 'ai' }`. AI also populates units (tbsp, pcs, scoop, etc.) with gram equivalents.
@@ -822,7 +828,7 @@ Silent failures and runtime-only issues — things `yarn check` won't catch.
 - The generated `widgets.generated.ts` is imported by `mcp.ts` but NOT by any test — the pure tRPC→MCP helpers live in `mcp-tools.ts`. Keep it that way: if a test imports the generated module, `yarn check`'s parallel `test` races the `generate` that builds it.
 
 **CF Pages routing**
-- Pages Functions route by filesystem path. `functions/api/[[route]].ts` only receives `/api/*` — Hono routes for paths outside that prefix silently fall through to SPA. New top-level paths need a new file at the literal path (e.g. `functions/.well-known/oauth-authorization-server.ts`). Dotted directory names work.
+- Pages Functions route by filesystem path. `functions/api/[[route]].ts` only receives `/api/*` — Hono routes for paths outside that prefix silently fall through to SPA. New top-level paths need a new file at the literal path (e.g. `functions/.well-known/oauth-authorization-server.ts`). Dotted directory names work, and so do dotted file names: wrangler strips only the last extension, so `ai-catalog.json.ts` serves `/ai-catalog.json`. A file under `functions/api/` (e.g. `api/mcp/server-card.ts`) takes precedence over `api/[[route]].ts` and skips Hono entirely.
 - Pages Function responses without a `Cache-Control` header get Cloudflare's default browser TTL injected (`max-age=14400`). Synthetic error responses must set `Cache-Control: no-store` explicitly — a cacheable 404 from the `[[catchall]]` during a deploy window poisons the client's HTTP cache for 4h and blocks every SW precache retry (browser stuck on old version, no update banner).
 
 **React Router framework mode (SPA)**
