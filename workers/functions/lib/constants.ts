@@ -1,4 +1,4 @@
-import type { AiProvider } from '@macromaxxing/db'
+import type { ApiKeyProvider } from '@macromaxxing/db'
 import z from 'zod'
 
 export const macroSchema = z.object({
@@ -60,16 +60,19 @@ export const parsedRecipeSchema = z.object({
 		.describe('List of ingredients with amounts'),
 	instructions: z.string().describe('Cooking instructions as plain text, preserving step numbering'),
 	servings: z.number().nullable().describe('Number of servings/portions, null if not specified'),
-	imageUrl: z.url().nullable().describe('URL of the main recipe image if visible on the page')
+	// A plain string: strict structured outputs (OpenAI, the ChatGPT plan) reject `format: uri`. Checked after parsing.
+	imageUrl: z.string().nullable().describe('Absolute https URL of the main recipe image if visible on the page')
 })
 
-export const MODELS: Record<AiProvider, string> = {
+export const NO_AI_PROVIDER_MESSAGE = 'No AI provider configured. Set one up in Settings.'
+
+export const MODELS: Record<ApiKeyProvider, string> = {
 	gemini: 'gemini-3-flash-preview',
 	openai: 'gpt-4o-mini',
 	anthropic: 'claude-3-5-haiku-20241022'
 }
 
-export const FALLBACK_MODELS: Record<AiProvider, string[]> = {
+export const FALLBACK_MODELS: Record<ApiKeyProvider, string[]> = {
 	gemini: ['gemini-2.5-flash', 'gemini-2.5-flash-lite-preview', 'gemma-3-27b-it'],
 	openai: [],
 	anthropic: []
@@ -86,18 +89,17 @@ export const parsedProductSchema = z.object({
 	fiber: z.number().describe('Fiber per serving in grams')
 })
 
-export const batchIngredientAiSchema = z.array(
-	z.object({
-		name: z.string().describe('Ingredient name exactly as provided in the input'),
-		protein: z.number().describe('Protein in grams per 100g'),
-		carbs: z.number().describe('Carbohydrates in grams per 100g'),
-		fat: z.number().describe('Fat in grams per 100g'),
-		kcal: z.number().describe('Calories per 100g'),
-		fiber: z.number().describe('Fiber in grams per 100g'),
-		density: z.number().nullable().describe('g/ml for liquids and powders, null for solid items'),
-		units: z.array(unitSchema).describe('Common units for measuring this ingredient with gram equivalents')
-	})
-)
+/** One element of a batch lookup; send it through `Output.array`, since strict structured outputs need an object root. */
+export const batchIngredientAiSchema = z.object({
+	name: z.string().describe('Ingredient name exactly as provided in the input'),
+	protein: z.number().describe('Protein in grams per 100g'),
+	carbs: z.number().describe('Carbohydrates in grams per 100g'),
+	fat: z.number().describe('Fat in grams per 100g'),
+	kcal: z.number().describe('Calories per 100g'),
+	fiber: z.number().describe('Fiber in grams per 100g'),
+	density: z.number().nullable().describe('g/ml for liquids and powders, null for solid items'),
+	units: z.array(unitSchema).describe('Common units for measuring this ingredient with gram equivalents')
+})
 
 export const RECIPE_AI_PROMPT = `
 Parse this recipe into structured data.

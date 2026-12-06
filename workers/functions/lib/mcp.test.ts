@@ -163,6 +163,9 @@ describe('deriveAnnotations', () => {
 		const tools = extractMcpTools(appRouter)
 		const list = tools.find(t => t.name === 'recipe_list')
 		expect(list?.annotations.readOnlyHint).toBe(true)
+		// Both directories reject tools without a human title.
+		expect(list?.title).toBe('Recipe: List')
+		expect(tools.find(t => t.name === 'mealPlan_logMeal')?.title).toBe('Meal Plan: Log Meal')
 		const del = tools.find(t => t.name === 'recipe_delete')
 		expect(del?.annotations.readOnlyHint).toBe(false)
 		expect(del?.annotations.destructiveHint).toBe(true)

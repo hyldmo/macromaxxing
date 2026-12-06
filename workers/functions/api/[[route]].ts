@@ -4,8 +4,17 @@ import { recipes, type TypeIDString } from '@macromaxxing/db'
 import { eq } from 'drizzle-orm'
 import type { ExecutionContext as HonoExecutionContext } from 'hono'
 import { Hono } from 'hono'
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { cors } from 'hono/cors'
 import { authenticateRequest } from '../lib/auth'
+import {
+	beginChatGPTAuthorization,
+	CHATGPT_TRANSACTION_COOKIE,
+	CHATGPT_TRANSACTION_TTL_SECONDS,
+	chatgptClient,
+	completeChatGPTAuthorization,
+	recordChatGPTCallback
+} from '../lib/chatgpt'
 import { createDb } from '../lib/db'
 import { handleMcpRequest } from '../lib/mcp'
 import { authenticateByToken } from '../lib/mcp-auth'
@@ -82,6 +91,75 @@ app.delete('/api/recipes/:id/image', async c => {
 	await db.update(recipes).set({ image: null, updatedAt: Date.now() }).where(eq(recipes.id, recipeId))
 
 	return c.json({ ok: true })
+})
+
+// ─── Sign in with ChatGPT, plan usage (OAuth round trip; tRPC can't redirect or set cookies) ───
+//
+// connect (app fetch) → auth.openai.com → callback (records the result) → /settings?chatgpt=finish
+// → complete (app fetch). Only the two app fetches carry a trustworthy Clerk session, so the grant
+// is stored by `complete`, for the user who is signed in then and started the connect.
+
+const CHATGPT_COOKIE_PATH = '/api/chatgpt'
+
+const transactionCookie = (requestUrl: string): Parameters<typeof setCookie>[3] => ({
+	path: CHATGPT_COOKIE_PATH,
+	httpOnly: true,
+	secure: new URL(requestUrl).protocol === 'https:',
+	// Lax, so it rides along on the top-level redirect back from auth.openai.com.
+	sameSite: 'Lax',
+	maxAge: CHATGPT_TRANSACTION_TTL_SECONDS
+})
+
+app.post('/api/chatgpt/connect', async c => {
+	c.header('Cache-Control', 'no-store')
+	const client = chatgptClient(c.env)
+	if (!client) return c.json({ error: 'Sign in with ChatGPT is not configured' }, 404)
+
+	const db = createDb(c.env.DB)
+	const isDev = c.req.header('CF-Connecting-IP') === '127.0.0.1'
+	const user = await authenticateRequest(c, db, isDev).catch(() => null)
+	if (!user) return c.json({ error: 'Unauthorized' }, 401)
+
+	const { url, transaction } = await beginChatGPTAuthorization(client, {
+		userId: user.id,
+		redirectUri: new URL(`${CHATGPT_COOKIE_PATH}/callback`, c.req.url).toString(),
+		secret: c.env.ENCRYPTION_SECRET
+	})
+	setCookie(c, CHATGPT_TRANSACTION_COOKIE, transaction, transactionCookie(c.req.url))
+	return c.json({ url })
+})
+
+app.get('/api/chatgpt/callback', async c => {
+	c.header('Cache-Control', 'no-store')
+	const recorded = await recordChatGPTCallback(
+		getCookie(c, CHATGPT_TRANSACTION_COOKIE),
+		c.req.query(),
+		c.env.ENCRYPTION_SECRET
+	)
+	if (recorded) setCookie(c, CHATGPT_TRANSACTION_COOKIE, recorded, transactionCookie(c.req.url))
+	return c.redirect('/settings?chatgpt=finish')
+})
+
+app.post('/api/chatgpt/complete', async c => {
+	c.header('Cache-Control', 'no-store')
+	const client = chatgptClient(c.env)
+	if (!client) return c.json({ error: 'Sign in with ChatGPT is not configured' }, 404)
+
+	const db = createDb(c.env.DB)
+	const isDev = c.req.header('CF-Connecting-IP') === '127.0.0.1'
+	const user = await authenticateRequest(c, db, isDev).catch(() => null)
+	if (!user) return c.json({ error: 'Unauthorized' }, 401)
+
+	const transaction = getCookie(c, CHATGPT_TRANSACTION_COOKIE)
+	deleteCookie(c, CHATGPT_TRANSACTION_COOKIE, { path: CHATGPT_COOKIE_PATH })
+	const result = await completeChatGPTAuthorization({
+		db,
+		client,
+		secret: c.env.ENCRYPTION_SECRET,
+		userId: user.id,
+		transaction
+	})
+	return c.json({ result })
 })
 
 // MCP endpoint - route-level CORS with MCP-specific headers

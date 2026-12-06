@@ -2,10 +2,11 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import { APICallError } from '@ai-sdk/provider'
-import { type AiProvider, extractPreparation, type HttpsUrl, VOLUME_UNITS } from '@macromaxxing/db'
+import { type ApiKeyProvider, extractPreparation, type HttpsUrl, VOLUME_UNITS } from '@macromaxxing/db'
 import { type GenerateTextResult, generateText, type Output } from 'ai'
 import { sql } from 'drizzle-orm'
 import type { z } from 'zod'
+import { type ChatGPTSession, chatgptPlanError, chatgptPlanModel } from './chatgpt'
 import { FALLBACK_MODELS, MODELS, type macroSchema } from './constants'
 import type { Database } from './db'
 
@@ -20,18 +21,10 @@ const NUTRIENT_IDS = {
 
 export type Macros = z.infer<typeof macroSchema>
 
-export function getModel(provider: AiProvider, apiKey: string) {
-	switch (provider) {
-		case 'gemini':
-			return createGoogleGenerativeAI({ apiKey })(MODELS.gemini)
-		case 'openai':
-			return createOpenAI({ apiKey })(MODELS.openai)
-		case 'anthropic':
-			return createAnthropic({ apiKey })(MODELS.anthropic)
-	}
-}
+/** What an AI call runs on: the user's own API key, or their ChatGPT plan. */
+export type AiCredentials = { provider: ApiKeyProvider; apiKey: string } | ({ provider: 'chatgpt' } & ChatGPTSession)
 
-export function getModelByName(provider: AiProvider, apiKey: string, modelName: string) {
+export function getModelByName(provider: ApiKeyProvider, apiKey: string, modelName: string) {
 	switch (provider) {
 		case 'gemini':
 			return createGoogleGenerativeAI({ apiKey })(modelName)
@@ -43,18 +36,26 @@ export function getModelByName(provider: AiProvider, apiKey: string, modelName: 
 }
 
 export async function generateTextWithFallback<T extends Output.Output>({
-	provider,
-	apiKey,
+	credentials,
 	output,
 	prompt,
 	fallback
 }: {
-	provider: AiProvider
-	apiKey: string
+	credentials: AiCredentials
 	output: T
 	prompt: string
 	fallback: boolean
 }): Promise<GenerateTextResult<any, T>> {
+	if (credentials.provider === 'chatgpt') {
+		// The plan's model is the one the user picked from their own catalog; there is no cheaper tier to fall to.
+		try {
+			return await generateText({ model: chatgptPlanModel(credentials), output, prompt, maxRetries: 0 })
+		} catch (err) {
+			throw APICallError.isInstance(err) ? chatgptPlanError(err) : err
+		}
+	}
+
+	const { provider, apiKey } = credentials
 	const models = [MODELS[provider], ...(fallback ? FALLBACK_MODELS[provider] : [])]
 
 	for (let i = 0; i < models.length; i++) {

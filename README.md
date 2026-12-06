@@ -10,7 +10,7 @@ A recipe nutrition tracker and workout logger for fitness enthusiasts who meal p
 - **Macro Visualization** — MacroRing (donut chart showing P/C/F caloric ratio), MacroBar (stacked horizontal bar), per-portion readouts
 - **Ingredient Units** — AI-populated unit conversions (tbsp, scoop, pcs) with gram equivalents; density-based volume calculations
 - **Preparation Tracking** — Auto-extracts preparation descriptors ("minced", "finely chopped") from ingredient names
-- **AI-Powered Ingredient Lookup** — USDA FoodData Central API priority, AI fallback (Gemini/OpenAI/Anthropic BYOK). Batch lookups and model fallback configurable per user
+- **AI-Powered Ingredient Lookup** — USDA FoodData Central API priority, AI fallback (Gemini/OpenAI/Anthropic BYOK, or your own ChatGPT plan through Sign in with ChatGPT). Batch lookups and model fallback configurable per user
 - **Weekly Meal Planning** — Template-based weekly planner with per-plan recipe inventory and portion tracking
 - **Workout Tracking** — Template-based training with checklist-driven session logging, supersets, auto-generated warmup/backoff sets, fatigue-tier-based rest timers, and interactive body map
 - **Rest Alerts** — Optional Web Push notifications when a rest ends, including after the installed app is closed or the phone is locked, with local-only offline fallback
@@ -19,6 +19,7 @@ A recipe nutrition tracker and workout logger for fitness enthusiasts who meal p
   - Pages previews disable rest alert mutations so preview traffic cannot create production notification jobs.
 - **Training Locations** — Define the places you train (gym, home, hotel) with equipment checklists; templates and sessions warn when an exercise needs equipment the location doesn't have
 - **Auth** — Google/GitHub OAuth via Clerk
+- **AI Assistant Access** — MCP server at `/api/mcp` for Claude, ChatGPT and other MCP clients (OAuth or personal access token). Setup, example prompts and troubleshooting live at `/support`; the privacy policy and terms at `/privacy` and `/terms`
 - **Responsive Design** — Two-column editor on desktop, mobile-first with bottom tab navigation
 
 ## Tech Stack
@@ -79,7 +80,7 @@ src/
 └── index.css                # Design tokens (surfaces, ink, macro colors, etc.)
 
 packages/db/                 # Shared package @macromaxxing/db
-├── schema.ts                # All tables, including pushSubscriptions and restNotificationJobs
+├── schema.ts                # All tables, including pushSubscriptions, restNotificationJobs and chatgptConnections
 ├── relations.ts             # Drizzle relations
 ├── types.ts                 # Inferred types
 ├── custom-types.ts          # TypeID helpers, AiProvider, FatigueTier, MuscleGroup, SetMode, etc.
@@ -94,6 +95,8 @@ workers/functions/
     ├── auth.ts              # Clerk cookie verification
     ├── db.ts                # Drizzle D1 setup
     ├── ai-utils.ts          # Multi-provider AI client, model fallback, JSON-LD extraction
+    ├── chatgpt.ts           # Sign in with ChatGPT plan usage: OAuth, token refresh, streamed inference
+    ├── oidc.ts              # PKCE + ID-token verification
     ├── crypto.ts            # AES-GCM encryption helpers
     ├── constants.ts         # Shared constants + Zod schemas
     ├── utils.ts             # toStartCase, extractPreparation, etc.
@@ -103,7 +106,7 @@ workers/functions/
         ├── mealPlans.ts     # CRUD + inventory + slot allocation
         ├── workouts.ts      # Exercises, templates, sessions, sets, muscle stats, import
         ├── ai.ts            # lookup, estimateCookedWeight, parseRecipe, parseProduct
-        ├── settings.ts      # AI config + body profile
+        ├── settings.ts      # AI config (API key or ChatGPT plan) + body profile
         ├── restNotifications.ts # Push subscription, scheduling, cancellation, and test notification API
         └── user.ts          # User endpoints
 
@@ -122,6 +125,12 @@ scripts/
 | Gemini | `gemini-2.5-flash` | → `gemini-2.5-flash-lite-preview` → `gemma-3-27b-it` |
 | OpenAI | `gpt-4o-mini` | — |
 | Anthropic | `claude-sonnet-4-20250514` | — |
+| ChatGPT plan | Picked from the account's own model catalog | — |
+
+**ChatGPT plan:** Settings > AI Provider > ChatGPT plan > Continue with ChatGPT connects the user's ChatGPT plan
+through [Sign in with ChatGPT](https://developers.openai.com/siwc). AI calls then count toward that plan's usage,
+and the user needs no API key. The option shows only when `CHATGPT_CLIENT_ID` is set, which needs a client that
+OpenAI issues to partners.
 
 **Capabilities:**
 - Ingredient nutritional data lookup (macros, density, units per 100g raw)
@@ -182,6 +191,9 @@ yarn test
 - `VAPID_PUBLIC_KEY` — URL-safe public key used for browser push subscriptions
 - `VAPID_PRIVATE_KEY` — matching private key used only by server-side delivery
 - `REST_ALERTS_ENABLED` — runtime feature gate; production enables it while Pages previews set it to `false` in `workers/wrangler.toml`
+- `CHATGPT_CLIENT_ID` — optional Sign in with ChatGPT client (`oaiapp_...`). Unset hides the ChatGPT plan provider
+- `CHATGPT_CLIENT_SECRET` — optional secret for that client; omit it for a public client
+- `OPENAI_APPS_CHALLENGE` — domain verification token from the ChatGPT plugin submission portal, served as plain text at `/.well-known/openai-apps-challenge`. Unset returns 404
 
 Rest alerts use the `macromaxxing-rest-notifications` Cloudflare Queue. Production needs the same VAPID key pair in the Pages project and the dedicated `macromaxxing-rest-notifications` Worker. The deploy workflow creates the queue, deploys its consumer before Pages, and configures both runtimes from the `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` GitHub Actions secrets. Never add either key to `wrangler.toml`.
 

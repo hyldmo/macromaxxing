@@ -26,11 +26,18 @@ import {
 } from '../constants'
 import { protectedProcedure, router } from '../trpc'
 import { normalizeIngredientName } from '../utils'
-import { getDecryptedApiKey } from './settings'
+import { requireAiSettings } from './settings'
+
+const httpsUrlSchema = z.url({ protocol: /^https$/ })
+const isHttpsUrl = (value: string | null): value is HttpsUrl => httpsUrlSchema.safeParse(value).success
 
 export const aiRouter = router({
 	lookup: protectedProcedure
-		.meta({ description: 'Look up ingredient nutrition via USDA database or AI' })
+		.meta({
+			description: 'Look up ingredient nutrition via USDA database or AI',
+			title: 'AI: Look Up Nutrition',
+			openWorld: true
+		})
 		.input(
 			z.object({
 				ingredientName: z.string().min(1),
@@ -65,22 +72,10 @@ export const aiRouter = router({
 			}
 
 			// Fall back to AI (or use AI directly when unitsOnly=true)
-			const encryptionSecret = ctx.env.ENCRYPTION_SECRET
-			if (!encryptionSecret) {
-				throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'ENCRYPTION_SECRET not configured' })
-			}
-
-			const settings = await getDecryptedApiKey(ctx.db, ctx.user.id, encryptionSecret)
-			if (!settings) {
-				throw new TRPCError({
-					code: 'PRECONDITION_FAILED',
-					message: 'No AI provider configured. Go to Settings to add your API key.'
-				})
-			}
+			const settings = await requireAiSettings(ctx)
 
 			const { output } = await generateTextWithFallback({
-				provider: settings.provider,
-				apiKey: settings.apiKey,
+				credentials: settings.credentials,
 				output: Output.object({ schema: ingredientAiSchema }),
 				prompt: `${INGREDIENT_AI_PROMPT}\n\nIngredient: ${cleanName}`,
 				fallback: settings.modelFallback
@@ -100,25 +95,13 @@ export const aiRouter = router({
 			})
 		)
 		.mutation(async ({ ctx, input }) => {
-			const encryptionSecret = ctx.env.ENCRYPTION_SECRET
-			if (!encryptionSecret) {
-				throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'ENCRYPTION_SECRET not configured' })
-			}
-
-			const settings = await getDecryptedApiKey(ctx.db, ctx.user.id, encryptionSecret)
-			if (!settings) {
-				throw new TRPCError({
-					code: 'PRECONDITION_FAILED',
-					message: 'No AI provider configured. Go to Settings to add your API key.'
-				})
-			}
+			const settings = await requireAiSettings(ctx)
 
 			const ingredientList = input.ingredients.map(i => `${i.grams}g ${i.name}`).join(', ')
 			const instructionsContext = input.instructions ? `Instructions: ${input.instructions}. ` : ''
 
 			const { output } = await generateTextWithFallback({
-				provider: settings.provider,
-				apiKey: settings.apiKey,
+				credentials: settings.credentials,
 				output: Output.object({ schema: cookedWeightSchema }),
 				prompt: `Estimate the cooked weight for a recipe with these raw ingredients: ${ingredientList}. ${instructionsContext}Consider typical water loss/gain during cooking. Return weight in grams.`,
 				fallback: settings.modelFallback
@@ -136,25 +119,13 @@ export const aiRouter = router({
 			})
 		)
 		.mutation(async ({ ctx, input }) => {
-			const encryptionSecret = ctx.env.ENCRYPTION_SECRET
-			if (!encryptionSecret) {
-				throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'ENCRYPTION_SECRET not configured' })
-			}
-
-			const settings = await getDecryptedApiKey(ctx.db, ctx.user.id, encryptionSecret)
-			if (!settings) {
-				throw new TRPCError({
-					code: 'PRECONDITION_FAILED',
-					message: 'No AI provider configured. Go to Settings to add your API key.'
-				})
-			}
+			const settings = await requireAiSettings(ctx)
 
 			const ingredientList = input.ingredients.map(i => `${i.grams}g ${i.name}`).join(', ')
 			const prepromptContext = input.preprompt?.trim() ? `\n\nAdditional context: ${input.preprompt.trim()}` : ''
 
 			const { output } = await generateTextWithFallback({
-				provider: settings.provider,
-				apiKey: settings.apiKey,
+				credentials: settings.credentials,
 				output: Output.object({ schema: generatedInstructionsSchema }),
 				prompt: `${GENERATE_INSTRUCTIONS_PROMPT}${prepromptContext}\n\nIngredients: ${ingredientList}`,
 				fallback: settings.modelFallback
@@ -169,7 +140,11 @@ export const aiRouter = router({
 		}),
 
 	parseRecipe: protectedProcedure
-		.meta({ description: 'Parse a recipe from URL or pasted text into structured ingredients' })
+		.meta({
+			description: 'Parse a recipe from URL or pasted text into structured ingredients',
+			title: 'AI: Parse Recipe',
+			openWorld: true
+		})
 		.input(
 			z
 				.object({
@@ -213,18 +188,7 @@ export const aiRouter = router({
 			}
 
 			// Step 2: AI fallback — need API key
-			const encryptionSecret = ctx.env.ENCRYPTION_SECRET
-			if (!encryptionSecret) {
-				throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'ENCRYPTION_SECRET not configured' })
-			}
-
-			const settings = await getDecryptedApiKey(ctx.db, ctx.user.id, encryptionSecret)
-			if (!settings) {
-				throw new TRPCError({
-					code: 'PRECONDITION_FAILED',
-					message: 'No AI provider configured. Go to Settings to add your API key.'
-				})
-			}
+			const settings = await requireAiSettings(ctx)
 
 			let textContent: string
 			if (input.text) {
@@ -236,8 +200,7 @@ export const aiRouter = router({
 			}
 
 			const { output } = await generateTextWithFallback({
-				provider: settings.provider,
-				apiKey: settings.apiKey,
+				credentials: settings.credentials,
 				output: Output.object({ schema: parsedRecipeSchema }),
 				prompt: `${RECIPE_AI_PROMPT}\n\nRecipe text:\n${textContent}`,
 				fallback: settings.modelFallback
@@ -245,7 +208,7 @@ export const aiRouter = router({
 
 			return {
 				...output,
-				imageUrl: output.imageUrl as HttpsUrl | null,
+				imageUrl: isHttpsUrl(output.imageUrl) ? output.imageUrl : null,
 				ingredients: output.ingredients.map(ing => {
 					if (ing.preparation) return ing
 					const { name, preparation } = extractPreparation(ing.name)
@@ -274,24 +237,12 @@ export const aiRouter = router({
 		}
 
 		// AI fallback
-		const encryptionSecret = ctx.env.ENCRYPTION_SECRET
-		if (!encryptionSecret) {
-			throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'ENCRYPTION_SECRET not configured' })
-		}
-
-		const settings = await getDecryptedApiKey(ctx.db, ctx.user.id, encryptionSecret)
-		if (!settings) {
-			throw new TRPCError({
-				code: 'PRECONDITION_FAILED',
-				message: 'No AI provider configured. Go to Settings to add your API key.'
-			})
-		}
+		const settings = await requireAiSettings(ctx)
 
 		const textContent = stripHtml(html).slice(0, 8_000)
 
 		const { output } = await generateTextWithFallback({
-			provider: settings.provider,
-			apiKey: settings.apiKey,
+			credentials: settings.credentials,
 			output: Output.object({ schema: parsedProductSchema }),
 			prompt: `${PREMADE_AI_PROMPT}\n\nPage text:${textContent}`,
 			fallback: settings.modelFallback

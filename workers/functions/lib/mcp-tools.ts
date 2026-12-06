@@ -1,5 +1,6 @@
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
 import type { AnyRouter } from '@trpc/server'
+import { startCase } from 'es-toolkit'
 import { ZodDefault, ZodOptional, ZodType } from 'zod'
 import { appRouter } from './router'
 
@@ -25,7 +26,8 @@ export function procedurePathToToolName(path: string): string {
  *   - `idempotentHint`   ← queries + `delete*`/`remove*`/`update*`/`set*`/`upsert*`/`save*`/`reorder*`
  *                          mutations. `create*`/`add*` are explicitly non-idempotent. Other
  *                          mutations stay unset.
- *   - `openWorldHint`    ← false (every procedure touches our own DB only)
+ *   - `openWorldHint`    ← false; procedures that call USDA, an AI provider or a caller-given URL set
+ *                          `openWorld: true` in their meta
  */
 export function deriveAnnotations(
 	procedurePath: string,
@@ -47,8 +49,14 @@ export function deriveAnnotations(
 	}
 }
 
+/** Human-readable tool title, e.g. `mealPlan.logMeal` → `Meal Plan: Log Meal`. Directory review requires one per tool. */
+export function procedurePathToTitle(path: string): string {
+	return path.split('.').map(startCase).join(': ')
+}
+
 export interface McpToolDef {
 	name: string
+	title: string
 	description: string
 	/**
 	 * The Zod schema from tRPC's `.input()`, unwrapped to a bare object (see
@@ -97,12 +105,14 @@ export function extractMcpTools(router: AnyRouter): McpToolDef[] {
 		const zodSchema = unwrapInputSchema(inputs?.[0])
 		const type = procedure._def?.type as 'query' | 'mutation' | 'subscription'
 
+		const title = meta.title ?? procedurePathToTitle(path)
 		tools.push({
 			name: procedurePathToToolName(path),
+			title,
 			description: meta.description,
 			zodSchema,
 			procedurePath: path,
-			annotations: deriveAnnotations(path, type, meta)
+			annotations: { title, ...deriveAnnotations(path, type, meta) }
 		})
 	}
 

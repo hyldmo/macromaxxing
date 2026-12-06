@@ -84,6 +84,30 @@ export const apiTokens = sqliteTable(
 	t => [index('api_tokens_user_id_idx').on(t.userId), uniqueIndex('api_tokens_hash_idx').on(t.tokenHash)]
 )
 
+/**
+ * A user's Sign in with ChatGPT grant for plan usage. One per user: connecting again replaces it.
+ * The access token lives one hour and the refresh token rotates on every refresh, so a refresh must
+ * run once per grant at a time. `refreshLockedUntil` is that lease (see workers/functions/lib/chatgpt.ts).
+ */
+export const chatgptConnections = sqliteTable('chatgpt_connections', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => users.id),
+	/** ID token `sub`: the ChatGPT account the grant belongs to. */
+	subject: text('subject').notNull(),
+	/** Only a verified email from the ID token; shown in Settings. */
+	email: text('email'),
+	/** AES-GCM encrypted JSON `{ accessToken, refreshToken }`. */
+	tokens: text('tokens').notNull(),
+	tokensIv: text('tokens_iv').notNull(),
+	accessTokenExpiresAt: integer('access_token_expires_at').notNull(),
+	/** Model slug from the account's own `/v1/models` catalog. */
+	model: text('model').notNull(),
+	refreshLockedUntil: integer('refresh_locked_until'),
+	createdAt: integer('created_at').notNull(),
+	updatedAt: integer('updated_at').notNull()
+})
+
 export const pushSubscriptions = sqliteTable(
 	'push_subscriptions',
 	{
