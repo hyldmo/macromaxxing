@@ -28,7 +28,7 @@ import { batchIngredientAiSchema, ingredientAiSchema } from '../constants'
 import { escapeLikePattern, paginationFields, searchField } from '../list-inputs'
 import { protectedProcedure, publicProcedure, router, type TRPCContext } from '../trpc'
 import { normalizeIngredientName } from '../utils'
-import { getDecryptedApiKey } from './settings'
+import { getAiSettings, requireAiSettings } from './settings'
 
 /** Page size when the caller doesn't ask for one — what the list page has always fetched. */
 const DEFAULT_LIST_LIMIT = 200
@@ -42,20 +42,17 @@ function portionsToUnits(portions: Array<{ name: string; grams: number }>): Port
 
 /** Try AI to fill in missing density or piece units (e.g. pcs, large). Silently returns nulls if AI is unavailable. */
 async function tryAiEnrichment(
-	ctx: { db: TRPCContext['db']; user: { id: string }; env: { ENCRYPTION_SECRET?: string } },
+	ctx: { db: TRPCContext['db']; user: { id: string }; env: TRPCContext['env'] },
 	ingredientName: string,
 	existingUnits: Array<{ name: string }>
 ) {
-	const encSecret = ctx.env.ENCRYPTION_SECRET
-	if (!encSecret) return { density: null as number | null, units: [] as PortionUnit[] }
-
-	const settings = await getDecryptedApiKey(ctx.db, ctx.user.id, encSecret)
-	if (!settings) return { density: null as number | null, units: [] as PortionUnit[] }
-
 	try {
+		// Inside the try: an expired ChatGPT connection must not fail a lookup USDA already answered.
+		const settings = await getAiSettings(ctx.db, ctx.user.id, ctx.env)
+		if (!settings) return { density: null as number | null, units: [] as PortionUnit[] }
+
 		const { output } = await generateTextWithFallback({
-			provider: settings.provider,
-			apiKey: settings.apiKey,
+			credentials: settings.credentials,
 			output: Output.object({ schema: ingredientAiSchema }),
 			prompt: `${INGREDIENT_AI_PROMPT}\n\nIngredient: ${ingredientName}`,
 			fallback: settings.modelFallback
@@ -330,7 +327,7 @@ export const ingredientsRouter = router({
 	create: protectedProcedure
 		.meta({
 			description:
-				"Create a custom ingredient with macros per 100g, plus optional measurement units (tbsp, pcs, scoop, …) whose grams are EDIBLE weight — peel, pit, shell and bone excluded, on the same basis as the macros. Mark the most natural unit with `isDefault: true` so it is suggested first; set it for one unit only. `source` records where the numbers came from and defaults to 'manual' (copied off a package or weighed yourself); use 'ai' when you estimated them, or 'usda'/'openfoodfacts' with the matching sourceId when you copied a specific record. For a store-bought packaged product, prefer recipe.addPremade — it takes PER-SERVING macros off the label and creates the premade recipe alongside the ingredient."
+				"Create a custom ingredient with macros per 100g, plus optional measurement units (tbsp, pcs, scoop, …) whose grams are EDIBLE weight — peel, pit, shell and bone excluded, on the same basis as the macros. Mark the most natural unit with `isDefault: true` so it is suggested first; set it for one unit only. `source` records where the numbers came from and defaults to 'manual' (copied off a package or weighed yourself); use 'ai' when you estimated them, or 'usda'/'openfoodfacts' with the matching sourceId when you copied a specific record. For a store-bought packaged product, prefer ingredient.addFromLabel — it takes PER-SERVING macros off the label."
 		})
 		.input(createIngredientSchema)
 		.mutation(async ({ ctx, input }) => {
@@ -421,7 +418,7 @@ export const ingredientsRouter = router({
 
 	/** Find existing ingredient by name (case-insensitive) or create via USDA/AI lookup */
 	findOrCreate: protectedProcedure
-		.meta({ description: 'Find or create ingredient via USDA lookup then AI fallback' })
+		.meta({ description: 'Find or create ingredient via USDA lookup then AI fallback', openWorld: true })
 		.input(z.object({ name: z.string().min(1) }))
 		.mutation(async ({ ctx, input }) => {
 			const normalizedName = normalizeIngredientName(input.name)
@@ -493,22 +490,10 @@ export const ingredientsRouter = router({
 			}
 
 			// Fall back to AI
-			const encryptionSecret = ctx.env.ENCRYPTION_SECRET
-			if (!encryptionSecret) {
-				throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'ENCRYPTION_SECRET not configured' })
-			}
-
-			const settings = await getDecryptedApiKey(ctx.db, ctx.user.id, encryptionSecret)
-			if (!settings) {
-				throw new TRPCError({
-					code: 'PRECONDITION_FAILED',
-					message: 'No AI provider configured. Go to Settings to add your API key.'
-				})
-			}
+			const settings = await requireAiSettings(ctx)
 
 			const { output: aiResult } = await generateTextWithFallback({
-				provider: settings.provider,
-				apiKey: settings.apiKey,
+				credentials: settings.credentials,
 				output: Output.object({ schema: ingredientAiSchema }),
 				prompt: `${INGREDIENT_AI_PROMPT}\n\nIngredient: ${normalizedName}`,
 				fallback: settings.modelFallback
@@ -654,24 +639,16 @@ export const ingredientsRouter = router({
 			if (allAiNeeds.length > 0) {
 				// Only throw when items have no USDA data at all (needsFullAi).
 				// USDA-found items needing enrichment can still be created without AI.
-				const encSecret = ctx.env.ENCRYPTION_SECRET
-				if (needsFullAi.length > 0 && !encSecret) {
-					throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'ENCRYPTION_SECRET not configured' })
-				}
-				const settings = encSecret ? await getDecryptedApiKey(ctx.db, ctx.user.id, encSecret) : null
-				if (needsFullAi.length > 0 && !settings) {
-					throw new TRPCError({
-						code: 'PRECONDITION_FAILED',
-						message: 'No AI provider configured. Go to Settings to add your API key.'
-					})
-				}
+				const settings =
+					needsFullAi.length > 0
+						? await requireAiSettings(ctx)
+						: await getAiSettings(ctx.db, ctx.user.id, ctx.env).catch(() => null)
 
 				if (settings) {
 					const ingredientList = allAiNeeds.map(n => n.name).join('\n')
 					const { output: aiOutput } = await generateTextWithFallback({
-						provider: settings.provider,
-						apiKey: settings.apiKey,
-						output: Output.object({ schema: batchIngredientAiSchema }),
+						credentials: settings.credentials,
+						output: Output.array({ element: batchIngredientAiSchema }),
 						prompt: `${BATCH_INGREDIENT_AI_PROMPT}\n\nIngredients:\n${ingredientList}`,
 						fallback: settings.modelFallback
 					})

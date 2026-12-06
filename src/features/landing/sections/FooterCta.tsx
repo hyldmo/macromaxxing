@@ -1,6 +1,7 @@
 import { SignUpButton } from '@clerk/clerk-react'
 import { ArrowUpRight } from 'lucide-react'
 import { type FC, useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { Button } from '~/components/ui'
 import { GridPaperBackground, MonoLabel } from '../components'
 
@@ -47,6 +48,17 @@ export const FooterCta: FC = () => {
 						<span className="tabular-nums">{stamp}</span>
 						<span className="h-3 w-px bg-edge" />
 						<span>Built for lifters who measure</span>
+					</div>
+					<div className="mt-4 flex items-center justify-center gap-6">
+						<Link to="/privacy" className="transition-colors hover:text-ink">
+							Privacy
+						</Link>
+						<Link to="/terms" className="transition-colors hover:text-ink">
+							Terms
+						</Link>
+						<Link to="/support" className="transition-colors hover:text-ink">
+							Support
+						</Link>
 					</div>
 				</div>
 			</div>

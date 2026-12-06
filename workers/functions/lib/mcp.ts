@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker'
 import type { inferRouterOutputs } from '@trpc/server'
+import { z } from 'zod'
 import { WIDGET_HTML } from '../widgets/widgets.generated'
 import type { AuthUser } from './auth'
 import type { Database } from './db'
@@ -80,6 +81,9 @@ const UI_TOOLS: Record<string, { widget: string; map: (result: any) => unknown }
 	workout_exerciseHistory: { widget: 'exerciseHistory', map: mapExerciseHistory }
 }
 
+/** Shape of every UI tool's `structuredContent`. ChatGPT review requires an outputSchema wherever structuredContent ships. */
+const WIDGET_OUTPUT = z.object({ widget: z.string(), data: z.record(z.string(), z.unknown()) })
+
 /** Traverse a nested caller object by dot-separated path to get the procedure function */
 function traverseCaller(caller: any, path: string): (...args: any[]) => Promise<any> {
 	const parts = path.split('.')
@@ -107,7 +111,20 @@ export async function handleMcpRequest(
 	// One resource serves every UI tool; the host fetches it via `resources/read` when it renders a
 	// UI tool. Registered per-request (cheap) on the stateless server.
 	registerAppResource(server, 'Macromaxxing widgets', WIDGETS_UI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-		contents: [{ uri: WIDGETS_UI, mimeType: RESOURCE_MIME_TYPE, text: WIDGET_HTML }]
+		contents: [
+			{
+				uri: WIDGETS_UI,
+				mimeType: RESOURCE_MIME_TYPE,
+				text: WIDGET_HTML,
+				_meta: {
+					// The widget is fully inlined and fetches nothing; both directories require the CSP declared.
+					ui: { csp: { connectDomains: [], resourceDomains: [] } },
+					// ChatGPT-only key for "Open in app" links. Not `ui.domain`: Claude reads that as its
+					// `{hash}.claudemcpcontent.com` sandbox origin.
+					'openai/widgetDomain': 'https://macromaxxing.com'
+				}
+			}
+		]
 	}))
 
 	const tools = getTools()
@@ -118,7 +135,7 @@ export async function handleMcpRequest(
 			const base = { content: [{ type: 'text' as const, text: serializeToolResult(result) }] }
 			return ui ? { ...base, structuredContent: { widget: ui.widget, data: ui.map(result) } } : base
 		}
-		const baseConfig = { description: tool.description, annotations: tool.annotations }
+		const baseConfig = { title: tool.title, description: tool.description, annotations: tool.annotations }
 
 		if (tool.zodSchema) {
 			// Pass the Zod schema — the MCP SDK converts to JSON Schema internally. It must be a bare
@@ -136,7 +153,12 @@ export async function handleMcpRequest(
 				}
 			}
 			if (ui) {
-				registerAppTool(server, tool.name, { ...config, _meta: { ui: { resourceUri: WIDGETS_UI } } }, handler)
+				registerAppTool(
+					server,
+					tool.name,
+					{ ...config, outputSchema: WIDGET_OUTPUT, _meta: { ui: { resourceUri: WIDGETS_UI } } },
+					handler
+				)
 			} else {
 				server.registerTool(tool.name, config, handler)
 			}

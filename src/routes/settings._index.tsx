@@ -11,6 +11,7 @@ import {
 	Switch,
 	TRPCError
 } from '~/components/ui'
+import { ChatGPTPlanPanel, useConnectReturn } from '~/features/ai/components/ChatGPTPlanPanel'
 import { MacroTargetsForm } from '~/features/nutrition/components/MacroTargetsForm'
 import { LocationsSection } from '~/features/workouts/components/LocationsSection'
 import { ProfileForm } from '~/features/workouts/components/ProfileForm'
@@ -21,6 +22,7 @@ import { trpc } from '~/lib/trpc'
 export const clientLoader = () =>
 	prefetchRoute(utils => [
 		utils.settings.get.ensureData(),
+		utils.settings.chatgpt.ensureData(),
 		utils.settings.listTokens.ensureData(),
 		utils.settings.getProfile.ensureData(),
 		utils.settings.getTargets.ensureData(),
@@ -30,6 +32,9 @@ export const clientLoader = () =>
 export default function SettingsPage() {
 	useDocumentTitle('Settings')
 	const settingsQuery = trpc.settings.get.useQuery()
+	const chatgptQuery = trpc.settings.chatgpt.useQuery()
+	const chatgptConnected = Boolean(chatgptQuery.data?.connection)
+	const { result: connectResult, clear: clearConnectResult } = useConnectReturn()
 	const utils = trpc.useUtils()
 	const saveMutation = trpc.settings.save.useMutation({
 		onSuccess: () => {
@@ -57,6 +62,12 @@ export default function SettingsPage() {
 	useEffect(() => {
 		if (savedProvider) setProvider(savedProvider)
 	}, [savedProvider])
+	// Back from a ChatGPT sign-in, open on the plan tab so its outcome shows, even for a first-time
+	// user with no saved provider and even if it failed. Later saves follow the saved provider again.
+	const returningFromChatGPT = connectResult !== null
+	useEffect(() => {
+		if (returningFromChatGPT) setProvider('chatgpt')
+	}, [returningFromChatGPT])
 	useEffect(() => {
 		if (settingsQuery.data) {
 			setBatchLookups(settingsQuery.data.batchLookups)
@@ -69,13 +80,20 @@ export default function SettingsPage() {
 		e.preventDefault()
 		saveMutation.mutate({
 			provider,
-			apiKey: apiKey || undefined,
+			// A key typed on another tab is not this tab's to save.
+			apiKey: provider === 'chatgpt' ? undefined : apiKey || undefined,
 			batchLookups,
 			modelFallback
 		})
 	}
 
-	const canSave = apiKey || providerChanged || batchChanged || fallbackChanged
+	// The plan becomes the provider when it connects; until then there is nothing to save for it.
+	const canSave =
+		provider === 'chatgpt'
+			? chatgptConnected && (providerChanged || batchChanged || fallbackChanged)
+			: apiKey || providerChanged || batchChanged || fallbackChanged
+	const providerOptions = AI_PROVIDER_OPTIONS.filter(p => p.value !== 'chatgpt' || chatgptQuery.data?.available)
+	const usingChatGPT = savedProvider === 'chatgpt' && chatgptConnected
 
 	useUnsavedChanges(synced && !!canSave)
 
@@ -112,7 +130,10 @@ export default function SettingsPage() {
 
 			<Card>
 				<CardHeader>
-					<h2 className="font-medium text-ink text-sm">AI Provider</h2>
+					<div className="flex items-center justify-between gap-2">
+						<h2 className="font-medium text-ink text-sm">AI Provider</h2>
+						{usingChatGPT && <span className="text-accent text-xs">Using ChatGPT plan</span>}
+					</div>
 					<p className="text-ink-muted text-xs">
 						Configure your AI provider for ingredient lookup. Your API key is encrypted at rest.
 					</p>
@@ -122,7 +143,7 @@ export default function SettingsPage() {
 						<fieldset>
 							<legend className="mb-1.5 text-ink-muted text-sm">Provider</legend>
 							<div className="flex gap-1.5">
-								{AI_PROVIDER_OPTIONS.map(p => (
+								{providerOptions.map(p => (
 									<button
 										key={p.value}
 										type="button"
@@ -139,46 +160,52 @@ export default function SettingsPage() {
 							</div>
 						</fieldset>
 
-						<div className="space-y-1">
-							<span className="text-ink-muted text-sm">API Key</span>
-							{settingsQuery.data?.hasKey ? (
-								<div className="flex items-center gap-2">
-									<Button
-										variant="outline"
-										className="shrink-0"
-										onClick={() => {
-											setEditingKey(!editingKey)
-											setApiKey('')
-										}}
-									>
-										{editingKey ? 'Cancel' : 'Change'}
-									</Button>
-									{editingKey ? (
-										<Input
-											type="password"
-											name="apiKey"
-											placeholder="Enter new API key"
-											autoComplete="off"
-											value={apiKey}
-											onChange={e => setApiKey(e.target.value)}
-											className="min-w-0"
-										/>
-									) : (
-										<span className="text-ink-muted text-sm tracking-widest">••••••••••••••••</span>
-									)}
-								</div>
-							) : (
-								<Input
-									type="password"
-									name="apiKey"
-									placeholder="Enter API key"
-									readOnly={settingsQuery.isLoading}
-									autoComplete="off"
-									value={apiKey}
-									onChange={e => setApiKey(e.target.value)}
-								/>
-							)}
-						</div>
+						{provider === 'chatgpt' ? (
+							<ChatGPTPlanPanel result={connectResult} onDismissResult={clearConnectResult} />
+						) : (
+							<div className="space-y-1">
+								<span className="text-ink-muted text-sm">API Key</span>
+								{settingsQuery.data?.hasKey ? (
+									<div className="flex items-center gap-2">
+										<Button
+											variant="outline"
+											className="shrink-0"
+											onClick={() => {
+												setEditingKey(!editingKey)
+												setApiKey('')
+											}}
+										>
+											{editingKey ? 'Cancel' : 'Change'}
+										</Button>
+										{editingKey ? (
+											<Input
+												type="password"
+												name="apiKey"
+												placeholder="Enter new API key"
+												autoComplete="off"
+												value={apiKey}
+												onChange={e => setApiKey(e.target.value)}
+												className="min-w-0"
+											/>
+										) : (
+											<span className="text-ink-muted text-sm tracking-widest">
+												••••••••••••••••
+											</span>
+										)}
+									</div>
+								) : (
+									<Input
+										type="password"
+										name="apiKey"
+										placeholder="Enter API key"
+										readOnly={settingsQuery.isLoading}
+										autoComplete="off"
+										value={apiKey}
+										onChange={e => setApiKey(e.target.value)}
+									/>
+								)}
+							</div>
+						)}
 
 						<fieldset className="space-y-2">
 							<legend className="mb-1.5 text-ink-muted text-sm">API Usage</legend>
@@ -199,21 +226,23 @@ export default function SettingsPage() {
 								</div>
 							</label>
 
-							<label className="flex items-start gap-3" htmlFor="model-fallback">
-								<Switch
-									id="model-fallback"
-									checked={modelFallback}
-									onChange={setModelFallback}
-									className="mt-0.5"
-								/>
-								<div>
-									<div className="text-ink text-sm">Model fallback</div>
-									<div className="text-ink-faint text-xs">
-										Automatically try cheaper models when rate-limited. Lower quality but won't fail
-										on quota limits.
+							{provider !== 'chatgpt' && (
+								<label className="flex items-start gap-3" htmlFor="model-fallback">
+									<Switch
+										id="model-fallback"
+										checked={modelFallback}
+										onChange={setModelFallback}
+										className="mt-0.5"
+									/>
+									<div>
+										<div className="text-ink text-sm">Model fallback</div>
+										<div className="text-ink-faint text-xs">
+											Automatically try cheaper models when rate-limited. Lower quality but won't
+											fail on quota limits.
+										</div>
 									</div>
-								</div>
-							</label>
+								</label>
+							)}
 						</fieldset>
 
 						<SaveButton

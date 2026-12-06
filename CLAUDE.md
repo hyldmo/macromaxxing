@@ -12,7 +12,7 @@ Recipe nutrition tracker for meal preppers. Track macros per portion.
 - **Frontend:** React 19, Vite 7, Tailwind 4, tRPC, React Router 7 (framework mode, SPA-only via `ssr: false`), PWA (vite-plugin-pwa + Workbox)
 - **Backend:** Cloudflare Pages Functions (Hono + tRPC), D1 (SQLite), R2 (images), Drizzle ORM
 - **Auth:** Cookie-based via Clerk (Google/GitHub OAuth), user ID in context
-- **AI:** Multi-provider (Gemini/OpenAI/Anthropic), BYOK, keys encrypted with AES-GCM
+- **AI:** Multi-provider (Gemini/OpenAI/Anthropic), BYOK, keys encrypted with AES-GCM; or the user's own ChatGPT plan via Sign in with ChatGPT
 
 ## Environments
 
@@ -65,6 +65,10 @@ CLERK_SECRET_KEY=sk_test_...
 VAPID_PUBLIC_KEY=...
 VAPID_PRIVATE_KEY=...
 REST_ALERTS_ENABLED=true
+# Sign in with ChatGPT client from platform.openai.com/oauth-apps (partner access only). Leave
+# CHATGPT_CLIENT_ID unset and every ChatGPT surface stays hidden. The secret is omitted for a public client.
+CHATGPT_CLIENT_ID=oaiapp_...
+CHATGPT_CLIENT_SECRET=...
 ```
 
 Create `.env.local` for frontend:
@@ -101,6 +105,7 @@ src/
                                             #   components live in routes/; pages shared across multiple URLs
                                             #   (RecipeEditor, ExerciseDetail, WorkoutTemplate, WorkoutSession,
                                             #   ProgramEditor) live here and the route files import them.
+    legal/DocPage.tsx                     # DocPage/DocSection shell + SUPPORT_EMAIL for /privacy, /terms, /support
     landing/
       LandingPage.tsx                     # Signed-out home; composition of sections (used inline by routes/_index.tsx)
       components/                         # SectionShell, MonoLabel, BarcodeStrip, GridPaperBackground
@@ -130,6 +135,11 @@ src/
       ExerciseDetailPage.tsx                # /exercises/:id (and /new): editor + history chart/table. Shared by both routes.
       components/                           # ExerciseForm, ExerciseCard, ExerciseTable,
                                             #   HistoryChart (SVG time-series), HistoryTable
+    ai/
+      components/ChatGPTPlanPanel.tsx       # Settings > AI Provider when 'ChatGPT plan' is picked: Continue with
+                                            #   ChatGPT, model select, Manage usage, Disconnect, the one-time welcome
+                                            #   modal, and useConnectReturn (on ?chatgpt=finish, POSTs /complete
+                                            #   once and holds the outcome until dismissed)
     analytics/
       components/                           # RecentPRsList, StalledList, WeeklyTrendList, CalendarHeatmap
     mealPlans/
@@ -268,7 +278,12 @@ workers/functions/
     db.ts                                   # Drizzle D1 setup → Database type
     inventory.ts                            # toInventoryItem: the ONE place a meal-plan inventory row's
                                             #   recipe-or-ingredient union is resolved (+ INGREDIENT_PORTION_GRAMS)
-    ai-utils.ts                             # Multi-provider AI client (Gemini/OpenAI/Anthropic), model fallback
+    ai-utils.ts                             # Multi-provider AI client (Gemini/OpenAI/Anthropic), model fallback.
+                                            #   AiCredentials = an API key OR a ChatGPT plan session
+    chatgpt.ts                              # Sign in with ChatGPT, plan usage: OAuth connect/callback, token
+                                            #   refresh under a D1 lease, revoke, model catalog, and the fetch
+                                            #   adapter that streams plan inference for the AI SDK. See ChatGPT plan
+    oidc.ts                                 # PKCE + RS256 ID-token verification (no library)
     crypto.ts                               # AES-GCM encrypt/decrypt for API keys
     constants.ts                            # Shared constants + Zod schemas
     utils.ts                                # Shared backend helpers (toStartCase, etc.)
@@ -321,6 +336,8 @@ src/mcp-widgets/                            # MCP Apps widget: shell (widget.tsx
 /workouts/sessions/:sessionId/timer  → TimerMode (nested child route)
 /analytics                           → AnalyticsPage (PRs, stalled lifts, weekly trend, calendar heatmap)
 /settings                            → SettingsPage
+/privacy, /terms, /support           → Static docs pages (DocPage). Their URLs go into the ChatGPT plugin and Claude
+                                       connector directory listings, so keep the paths stable
 ```
 
 ## DB Schema
@@ -388,6 +405,10 @@ usda_foods(fdc_id PK integer, description, data_type: foundation|sr_legacy, prot
   → usda_portions(id autoincrement PK, fdc_id FK, name, grams, is_volume)
 
 apiTokens(id typeid:atok, userId FK, name, tokenHash unique, lastUsedAt?, createdAt)
+
+chatgptConnections(userId PK FK, subject -- ID token sub, email? -- only if verified, tokens + tokensIv -- AES-GCM
+                   JSON {accessToken, refreshToken}, accessTokenExpiresAt, model -- slug from the account's catalog,
+                   refreshLockedUntil? -- refresh lease, createdAt, updatedAt)
 ```
 
 All IDs use TypeID prefixes (e.g. `ing_abc123`). All timestamps are unix epoch integers.
@@ -518,6 +539,9 @@ trpc.settings.getTargets/saveTargets         # Macro targets: getTargets accepts
                                              #   (plus trainingSessionsPerWeek + resolvedActivityLevel, so an 'auto'
                                              #   setting explains itself without the caller knowing the brackets)
 trpc.settings.listTokens/createToken/deleteToken    # Personal access token management
+trpc.settings.chatgpt                        # { available, usageUrl, connection: { email, model } | null }
+trpc.settings.chatgptModels/setChatGPTModel  # The connected plan's live model catalog; pick the model AI calls run on
+trpc.settings.disconnectChatGPT              # Revoke the grant at OpenAI (best effort) and delete it
 trpc.ai.lookup                              # Returns { protein, carbs, fat, kcal, fiber, density, units[], source } per 100g
 trpc.ai.estimateCookedWeight                # Returns { cookedWeight } based on ingredients + instructions
 trpc.ai.parseRecipe                         # Parses recipe from URL (JSON-LD → AI fallback) or text (AI); returns imageUrl
@@ -526,9 +550,15 @@ trpc.ai.parseProduct                        # Parses product nutrition from URL 
 # Non-tRPC routes (raw Hono, multipart form data)
 POST   /api/recipes/:id/image              # Upload recipe image to R2 (max 5MB, image/* only)
 DELETE /api/recipes/:id/image              # Remove recipe image (cleans up R2 if upload)
+POST   /api/chatgpt/connect                # Start Sign in with ChatGPT: returns { url }, sets the sealed chatgpt_oauth cookie
+GET    /api/chatgpt/callback               # OAuth redirect target; only records code/state/error into the cookie,
+                                           #   then redirects to /settings?chatgpt=finish
+POST   /api/chatgpt/complete               # Called by the signed-in app: stores the grant for that user if they
+                                           #   started the connect; returns { result: ChatGPTConnectResult }
 
 # MCP endpoint (Model Context Protocol)
 POST   /api/mcp                                       # MCP server (Clerk OAuth bearer OR personal token, stateless)
+GET    /.well-known/openai-apps-challenge             # ChatGPT plugin domain verification token (OPENAI_APPS_CHALLENGE, plain text)
 GET    /.well-known/oauth-protected-resource/api/mcp  # RFC 9728 metadata (public, points at Clerk auth server)
 GET    /.well-known/oauth-protected-resource          # Same document, for clients that probe the root
 GET    /.well-known/oauth-authorization-server        # RFC 8414 metadata (proxies Clerk FAPI, scopes_supported narrowed to MCP_OAUTH_SCOPES, public)
@@ -547,6 +577,41 @@ GET    /api/mcp/server-card                           # MCP Server Card, SEP-212
 **Per-user AI settings** (both off by default):
 - `batchLookups` — batch N ingredient AI calls into 1 (fewer requests, may reduce accuracy)
 - `modelFallback` — retry with cheaper models on 429 (Gemini fallback chain: gemini-2.5-flash → gemini-2.5-flash-lite-preview → gemma-3-27b-it)
+
+**ChatGPT plan** — `aiProvider: 'chatgpt'` runs every AI call on the user's own ChatGPT plan through
+[Sign in with ChatGPT](https://developers.openai.com/siwc), so they need no API key. Login stays on Clerk. This is
+a connect from Settings, and the plan is the only thing it grants.
+- **Hidden until OpenAI issues a client.** Plan usage for a hosted app is partner-only: the interest form, then an
+  `oaiapp_` client under platform.openai.com/oauth-apps, review, Publish. `chatgptClient(env)` is null without
+  `CHATGPT_CLIENT_ID`, and `settings.chatgpt.available` hides the provider. Register
+  `https://<origin>/api/chatgpt/callback` exactly; the redirect URI is built from the request origin.
+- **The credential is the grant, not a key.** It lives in `chatgpt_connections`, so `user_settings.ai_api_key` is
+  untouched and switching back to Gemini/OpenAI/Anthropic needs no re-entry. `getAiSettings` resolves either one
+  into `AiCredentials` (a key, or `{ accessToken, model }`), which is all `generateTextWithFallback` takes.
+- **Two bindings: the cookie to the browser, the finish to the signed-in user.** `/connect` seals `{ userId,
+  state, nonce, verifier }` into an HttpOnly `chatgpt_oauth` cookie (SameSite=Lax, 10 min). If `state` alone
+  bound the round trip, someone could start a connect on their account and send the link to a victim, whose
+  consent would put the victim's plan on the attacker's account. So don't move the transaction to a D1 row keyed
+  by state. The callback is a cross-site navigation and can't trust the Clerk session, so it only records what
+  came back. `/complete` is an app fetch with a live session, and it refuses (`wrong_account`) unless the
+  signed-in user is the one who started. That covers a shared browser where someone else signed in mid-flow.
+- **One refresh per grant at a time.** The access token lives an hour, the refresh token rotates, and a reused
+  one can be rejected. `refreshSession` takes a lease (`refreshLockedUntil`, conditional on `updatedAt`) and other
+  requests wait for the new token. Every write after that (new tokens, a dead-grant delete, the release) is
+  conditional on the lease value. A reconnect clears the lease, so a late refresh of the replaced grant can't
+  overwrite or delete the new one. Token calls time out at 10 s, inside the 15 s lease, so a lease never lapses
+  while a rotation is in flight.
+- **Strict structured outputs constrain every AI schema.** OpenAI (BYOK) and the plan send `strict: true` JSON
+  schemas. The root must be an object, so a list goes through `Output.array({ element })` (the batch lookup), never
+  `Output.object` over `z.array`. `format: uri` is not supported, so URLs are plain strings validated after parsing
+  (`imageUrl`). Fields are `.nullable()`, never `.optional()`.
+- **Plan inference must stream.** It takes only `stream: true, store: false`, and it reports a spent allowance as
+  a `response.failed` event inside a 200 stream. `planFetch` sends the request streamed and hands the AI SDK the
+  terminal event as a normal JSON body, so `generateText` + `Output.object` work unchanged. `chatgptPlanError`
+  turns a spent allowance (`..._usage_limit_exceeded`, 429) into a message that links chatgpt.com/settings/usage,
+  and the temporary `..._usage_unavailable` (503) into a retry-later message that keeps the grant.
+- **The model comes from the account's own catalog** (`GET /v1/models`, `visibility: list`). The first entry is
+  picked at connect and can be changed in Settings. The plan has no fallback chain.
 
 **Macro targets** — one budget and four floors, which deliberately do NOT sum:
 - **`kcal` is a budget; protein/carbs/fat/fiber are floors.** Calories are the only number where
@@ -772,6 +837,12 @@ GET    /api/mcp/server-card                           # MCP Server Card, SEP-212
 - **Personal access tokens** (Claude Code CLI, scripts) — bearer token from Settings > API Tokens.
 
 Stateless mode (new server per request). Only procedures with `.meta({ description })` are exposed. Tool names follow the pattern `namespace_method` (e.g., `recipe_list`). Requires `nodejs_compat` flag in `wrangler.toml` (for `Buffer` used by `@clerk/mcp-tools`).
+
+**Directory listing requirements** (ChatGPT plugin directory + Claude Connectors Directory both check these on the live server):
+- Every tool has a `title`, derived from its path (`mealPlan.logMeal` → `Meal Plan: Log Meal`) unless `.meta({ title })` overrides it. It is sent both top-level and as `annotations.title`.
+- `openWorldHint` must match reality: any exposed procedure that calls USDA, an AI provider or a caller-given URL sets `.meta({ openWorld: true })`. Reviewers compare the hints with what the tool does.
+- The widget resource declares `_meta.ui.csp` (empty, the widget fetches nothing) and `openai/widgetDomain`. Never set `_meta.ui.domain`: Claude reads it as its `{hash}.claudemcpcontent.com` sandbox origin, so a plain site URL there breaks rendering in Claude. UI tools carry `outputSchema` because ChatGPT review requires one wherever `structuredContent` ships.
+- `/.well-known/openai-apps-challenge` serves `OPENAI_APPS_CHALLENGE` as plain text for ChatGPT domain verification.
 
 **MCP Apps interactive widgets** — UI-enabled tools render inline in Claude (Desktop / claude.ai custom connector) via the MCP Apps extension (`@modelcontextprotocol/ext-apps`). ONE shared HTML resource `ui://macromaxxing/widgets.html` serves every widget; the server ships `structuredContent { widget, data }` and the shell mounts the matching React view. **Maximum reuse:** the widget mounts the SAME app components (e.g. `MuscleLoadPanel`/`BodyMap`) — the in-Claude preview can't drift from the app. Non-writing/read-only by design (hover interactivity is free; no back-channel tool calls).
 - **Registry:** `UI_TOOLS` in `workers/functions/lib/mcp.ts` maps `toolName → { widget, map }` (result→data mapper). UI tools get `_meta.ui.resourceUri` via `registerAppTool`; every other tool stays text-only (`content[]` fallback preserved — hosts that can't render UI are unaffected). Pure derivation helpers live in `mcp-tools.ts` (split out so `mcp.test.ts` doesn't import the generated `WIDGET_HTML`).

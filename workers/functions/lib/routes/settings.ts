@@ -1,7 +1,8 @@
 import {
-	type AiProvider,
+	type ApiKeyProvider,
 	activitySetting,
 	apiTokens,
+	chatgptConnections,
 	estimateProfileTDEE,
 	nutritionGoal,
 	resolveActivityLevel,
@@ -13,14 +14,24 @@ import {
 import { TRPCError } from '@trpc/server'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { MODELS } from '../constants'
+import type { AiCredentials } from '../ai-utils'
+import {
+	CHATGPT_USAGE_URL,
+	type ChatGPTEnv,
+	chatgptClient,
+	chatgptSession,
+	disconnectChatGPT,
+	listChatGPTModels
+} from '../chatgpt'
+import { MODELS, NO_AI_PROVIDER_MESSAGE } from '../constants'
 import { decrypt, encrypt } from '../crypto'
+import type { Database } from '../db'
 import { generateToken, hashToken } from '../mcp-auth'
 import { trainingHardSetsPerWeek, trainingSessionsPerWeek } from '../training-frequency'
 import { protectedProcedure, router } from '../trpc'
 import { ensureUserSettingsRow } from '../utils'
 
-async function verifyKey(provider: AiProvider, apiKey: string) {
+async function verifyKey(provider: ApiKeyProvider, apiKey: string) {
 	if (provider === 'gemini') {
 		const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`)
 		if (!res.ok) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid API key' })
@@ -72,6 +83,44 @@ export const settingsRouter = router({
 				sex: settings.sex
 			}
 		}),
+
+	/** Whether this server can offer the ChatGPT plan, and the user's connection if any. */
+	chatgpt: protectedProcedure.query(async ({ ctx }) => {
+		// Off means no query at all: a deployment that has not run the migration still loads Settings.
+		if (!chatgptClient(ctx.env)) return { available: false, usageUrl: CHATGPT_USAGE_URL, connection: null }
+		const connection = await ctx.db.query.chatgptConnections.findFirst({
+			where: { userId: ctx.user.id }
+		})
+		return {
+			available: true,
+			usageUrl: CHATGPT_USAGE_URL,
+			connection: connection ? { email: connection.email, model: connection.model } : null
+		}
+	}),
+
+	/** The models the connected plan offers. Live, because the catalog differs per account and changes. */
+	chatgptModels: protectedProcedure.query(async ({ ctx }) => {
+		const session = await requireChatGPTSession(ctx)
+		return listChatGPTModels(session.accessToken)
+	}),
+
+	setChatGPTModel: protectedProcedure
+		.input(z.object({ model: z.string().min(1) }))
+		.mutation(async ({ ctx, input }) => {
+			const session = await requireChatGPTSession(ctx)
+			const models = await listChatGPTModels(session.accessToken)
+			if (!models.includes(input.model)) {
+				throw new TRPCError({ code: 'BAD_REQUEST', message: `${input.model} is not on your ChatGPT plan` })
+			}
+			await ctx.db
+				.update(chatgptConnections)
+				.set({ model: input.model })
+				.where(eq(chatgptConnections.userId, ctx.user.id))
+		}),
+
+	disconnectChatGPT: protectedProcedure.mutation(({ ctx }) =>
+		disconnectChatGPT(ctx.db, ctx.user.id, requireSecret(ctx.env), chatgptClient(ctx.env))
+	),
 
 	// userSettings rows aren't created on signup, so the profile/target queries answer with
 	// blanks rather than null — a first-time user must still be able to fill the form in.
@@ -178,6 +227,22 @@ export const settingsRouter = router({
 			...(input.modelFallback !== undefined && { modelFallback: input.modelFallback })
 		}
 
+		// The plan's credential is the OAuth grant, so switching to it needs a connection, not a key.
+		// Any saved API key stays put for switching back.
+		if (input.provider === 'chatgpt') {
+			if (input.apiKey) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The ChatGPT plan takes no API key' })
+			const connection = await ctx.db.query.chatgptConnections.findFirst({
+				where: { userId: ctx.user.id }
+			})
+			if (!connection) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Connect your ChatGPT account first' })
+			await ensureUserSettingsRow(ctx.db, ctx.user.id)
+			await ctx.db
+				.update(userSettings)
+				.set({ aiProvider: 'chatgpt', ...toggleUpdates })
+				.where(eq(userSettings.userId, ctx.user.id))
+			return
+		}
+
 		// If providing a new key, verify it first
 		if (input.apiKey) {
 			await verifyKey(input.provider, input.apiKey)
@@ -249,21 +314,50 @@ export const settingsRouter = router({
 	})
 })
 
-export async function getDecryptedApiKey(
-	db: any,
-	userId: string,
-	encryptionSecret: string
-): Promise<{ apiKey: string; provider: AiProvider; batchLookups: boolean; modelFallback: boolean } | null> {
-	const settings = await db.query.userSettings.findFirst({
-		where: { userId }
-	})
-	if (!settings) return null
+type AiEnv = ChatGPTEnv & { ENCRYPTION_SECRET?: string }
 
-	const apiKey = await decrypt(settings.aiApiKey, settings.aiKeyIv, encryptionSecret)
-	return {
-		apiKey,
-		provider: settings.aiProvider,
-		batchLookups: settings.batchLookups,
-		modelFallback: settings.modelFallback
+function requireSecret(env: AiEnv): string {
+	if (!env.ENCRYPTION_SECRET) {
+		throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'ENCRYPTION_SECRET not configured' })
 	}
+	return env.ENCRYPTION_SECRET
+}
+
+async function requireChatGPTSession(ctx: { db: Database; user: { id: string }; env: AiEnv }) {
+	const session = await chatgptSession(ctx.db, ctx.user.id, requireSecret(ctx.env), chatgptClient(ctx.env))
+	if (!session) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'ChatGPT is not connected' })
+	return session
+}
+
+export interface AiSettings {
+	credentials: AiCredentials
+	batchLookups: boolean
+	modelFallback: boolean
+}
+
+/**
+ * The user's AI credentials, ready to call with: the decrypted API key, or a live ChatGPT plan
+ * token (refreshed here when it is close to expiry). Null when nothing usable is set up.
+ */
+export async function getAiSettings(db: Database, userId: string, env: AiEnv): Promise<AiSettings | null> {
+	const secret = requireSecret(env)
+	const settings = await db.query.userSettings.findFirst({ where: { userId } })
+	if (!settings) return null
+	const toggles = { batchLookups: settings.batchLookups, modelFallback: settings.modelFallback }
+
+	if (settings.aiProvider === 'chatgpt') {
+		const session = await chatgptSession(db, userId, secret, chatgptClient(env))
+		return session && { credentials: { provider: 'chatgpt', ...session }, ...toggles }
+	}
+	// A row created for the body profile or a program has no key yet.
+	if (!settings.aiApiKey) return null
+	const apiKey = await decrypt(settings.aiApiKey, settings.aiKeyIv, secret)
+	return { credentials: { provider: settings.aiProvider, apiKey }, ...toggles }
+}
+
+/** getAiSettings, or the PRECONDITION_FAILED that sends the user to Settings. */
+export async function requireAiSettings(ctx: { db: Database; user: { id: string }; env: AiEnv }): Promise<AiSettings> {
+	const settings = await getAiSettings(ctx.db, ctx.user.id, ctx.env)
+	if (!settings) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: NO_AI_PROVIDER_MESSAGE })
+	return settings
 }

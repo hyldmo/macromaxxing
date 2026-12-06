@@ -30,9 +30,30 @@ export const strictZodTypeID = <T extends string>(prefix: T) =>
 		}
 	}, `Expected a canonical ${prefix} TypeID`)
 
+/** Providers the user pastes an API key for. */
+export type ApiKeyProvider = z.infer<typeof zApiKeyProvider>
+export const zApiKeyProvider = z.enum(['gemini', 'openai', 'anthropic'])
+/**
+ * `chatgpt` runs on the user's ChatGPT plan through Sign in with ChatGPT: an OAuth grant held in
+ * `chatgpt_connections`, not a key in `user_settings.ai_api_key`.
+ */
 export type AiProvider = z.infer<typeof zAiProvider>
-export const zAiProvider = z.enum(['gemini', 'openai', 'anthropic'])
-export const AI_PROVIDER_OPTIONS = zAiProvider.options.map(p => ({ value: p, label: startCase(p) }))
+export const zAiProvider = z.enum([...zApiKeyProvider.options, 'chatgpt'])
+export const AI_PROVIDER_OPTIONS = zAiProvider.options.map(p => ({
+	value: p,
+	label: p === 'chatgpt' ? 'ChatGPT plan' : startCase(p)
+}))
+/** How a Sign in with ChatGPT round trip ended, as `POST /api/chatgpt/complete` reports it. */
+export type ChatGPTConnectResult = z.infer<typeof zChatGPTConnectResult>
+export const zChatGPTConnectResult = z.enum([
+	'connected',
+	'denied',
+	'expired',
+	'wrong_account',
+	'not_granted',
+	'no_models',
+	'failed'
+])
 
 export const ingredientSource = z.enum(['manual', 'ai', 'usda', 'openfoodfacts', 'label'])
 export type IngredientSource = z.infer<typeof ingredientSource>

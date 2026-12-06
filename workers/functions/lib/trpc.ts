@@ -18,8 +18,10 @@ export interface McpMeta {
 	destructive?: boolean
 	/** Set the `idempotentHint`. No default — leave unset unless the procedure is genuinely idempotent. */
 	idempotent?: boolean
-	/** Set the `openWorldHint`. Defaults to `false` (all our procedures touch our own DB only). */
+	/** Set the `openWorldHint`. Defaults to `false`; set `true` when the procedure calls USDA, an AI provider or a caller-given URL. */
 	openWorld?: boolean
+	/** Override the tool title derived from the procedure path (`ai.lookup` would read `Ai: Lookup`). */
+	title?: string
 }
 
 const t = initTRPC.context<TRPCContext>().meta<McpMeta>().create()

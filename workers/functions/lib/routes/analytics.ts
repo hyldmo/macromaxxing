@@ -48,7 +48,8 @@ export const analyticsRouter = router({
 	// a two-step (all-time max BEFORE window → walk in-window).
 	recentPRs: protectedProcedure
 		.meta({
-			description: 'Recent personal records: list of new e1RM PRs in the time window, oldest → newest'
+			description: 'Recent personal records: list of new e1RM PRs in the time window, oldest → newest',
+			title: 'Analytics: Recent PRs'
 		})
 		.input(windowInput)
 		.query(async ({ ctx, input }) => {
