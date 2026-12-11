@@ -113,6 +113,9 @@ workers/dist/
 .playwright-mcp/
 pictogram-test-result.png
 
+# Built listing ZIP (rebuild from listing/openai/, see listing/README.md)
+listing/*.zip
+
 # Stray screenshots / images at repo root (debug artifacts)
 /*.png
 /*.jpg

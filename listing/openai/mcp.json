@@ -1,0 +1,23 @@
+{
+	"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+	"mcpServers": {
+		"macromaxxing": {
+			"type": "streamable-http",
+			"url": "https://macromaxxing.com/api/mcp",
+			"extensions": {
+				"com.openai": {
+					"auth": {
+						"type": "oauth",
+						"authorizationUrl": "https://clerk.macromaxxing.com/oauth/authorize",
+						"tokenUrl": "https://clerk.macromaxxing.com/oauth/token",
+						"registrationUrl": "https://clerk.macromaxxing.com/oauth/register",
+						"client": {
+							"mode": "dcr"
+						},
+						"baseScopes": ["profile", "email", "offline_access"]
+					}
+				}
+			}
+		}
+	}
+}
