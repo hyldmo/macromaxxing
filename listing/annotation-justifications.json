@@ -1,0 +1,856 @@
+{
+	"generatedFrom": "workers/functions/lib/mcp-tools.ts extractMcpTools(appRouter) + deriveAnnotations",
+	"generator": "workers/functions/lib/generate-listing-annotations.ts",
+	"tools": [
+		{
+			"name": "ai_lookup",
+			"title": "AI: Look Up Nutrition",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": true,
+			"justification": "mutation on the signed-in account (does not delete); open-world: calls USDA, an AI provider, or fetches a caller-supplied URL."
+		},
+		{
+			"name": "ai_parseRecipe",
+			"title": "AI: Parse Recipe",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": true,
+			"justification": "mutation on the signed-in account (does not delete); open-world: calls USDA, an AI provider, or fetches a caller-supplied URL."
+		},
+		{
+			"name": "analytics_calendarHeatmap",
+			"title": "Analytics: Calendar Heatmap",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "analytics_recentPRs",
+			"title": "Analytics: Recent PRs",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "analytics_stalledExercises",
+			"title": "Analytics: Stalled Exercises",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "analytics_topExercises",
+			"title": "Analytics: Top Exercises",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "analytics_weeklyTrend",
+			"title": "Analytics: Weekly Trend",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "analytics_weeklyVolumeByMuscle",
+			"title": "Analytics: Weekly Volume By Muscle",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "dashboard_summary",
+			"title": "Dashboard: Summary",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "ingredient_addFromLabel",
+			"title": "Ingredient: Add From Label",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "ingredient_create",
+			"title": "Ingredient: Create",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "ingredient_findOrCreate",
+			"title": "Ingredient: Find Or Create",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": true,
+			"justification": "mutation on the signed-in account (does not delete); open-world: calls USDA, an AI provider, or fetches a caller-supplied URL."
+		},
+		{
+			"name": "ingredient_list",
+			"title": "Ingredient: List",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "ingredient_update",
+			"title": "Ingredient: Update",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "mealPlan_addToInventory",
+			"title": "Meal Plan: Add To Inventory",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "mealPlan_allocate",
+			"title": "Meal Plan: Allocate",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "mealPlan_create",
+			"title": "Meal Plan: Create",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "mealPlan_delete",
+			"title": "Meal Plan: Delete",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "mealPlan_duplicate",
+			"title": "Meal Plan: Duplicate",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "mealPlan_ensureWeek",
+			"title": "Meal Plan: Ensure Week",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "mealPlan_get",
+			"title": "Meal Plan: Get",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "mealPlan_list",
+			"title": "Meal Plan: List",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "mealPlan_logMeal",
+			"title": "Meal Plan: Log Meal",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "mealPlan_removeFromInventory",
+			"title": "Meal Plan: Remove From Inventory",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "mealPlan_removeSlot",
+			"title": "Meal Plan: Remove Slot",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "mealPlan_update",
+			"title": "Meal Plan: Update",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "mealPlan_updateSlot",
+			"title": "Meal Plan: Update Slot",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "recipe_addIngredient",
+			"title": "Recipe: Add Ingredient",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "recipe_create",
+			"title": "Recipe: Create",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "recipe_delete",
+			"title": "Recipe: Delete",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "recipe_get",
+			"title": "Recipe: Get",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "recipe_list",
+			"title": "Recipe: List",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "recipe_removeIngredient",
+			"title": "Recipe: Remove Ingredient",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "recipe_search",
+			"title": "Recipe: Search",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "recipe_update",
+			"title": "Recipe: Update",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "recipe_updateIngredient",
+			"title": "Recipe: Update Ingredient",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "settings_get",
+			"title": "Settings: Get",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "settings_getTargets",
+			"title": "Settings: Get Targets",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_addSet",
+			"title": "Workout: Add Set",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_completeSession",
+			"title": "Workout: Complete Session",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_coverageStats",
+			"title": "Workout: Coverage Stats",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_createExercise",
+			"title": "Workout: Create Exercise",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_createLocation",
+			"title": "Workout: Create Location",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_createProgram",
+			"title": "Workout: Create Program",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_createSession",
+			"title": "Workout: Create Session",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_createWorkout",
+			"title": "Workout: Create Workout",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_deleteExercise",
+			"title": "Workout: Delete Exercise",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_deleteGuide",
+			"title": "Workout: Delete Guide",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_deleteLocation",
+			"title": "Workout: Delete Location",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_deleteProgram",
+			"title": "Workout: Delete Program",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_deleteSession",
+			"title": "Workout: Delete Session",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_deleteWorkout",
+			"title": "Workout: Delete Workout",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_exerciseHistory",
+			"title": "Workout: Exercise History",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_exerciseMuscleLoad",
+			"title": "Workout: Exercise Muscle Load",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_exercisesByMuscleGroup",
+			"title": "Workout: Exercises By Muscle Group",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_generateBackoff",
+			"title": "Workout: Generate Backoff",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_generateWarmup",
+			"title": "Workout: Generate Warmup",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_getGuide",
+			"title": "Workout: Get Guide",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_getProgram",
+			"title": "Workout: Get Program",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_getSession",
+			"title": "Workout: Get Session",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_getWorkout",
+			"title": "Workout: Get Workout",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_guide",
+			"title": "Workout: Guide",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_importSets",
+			"title": "Workout: Import Sets",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_importWorkouts",
+			"title": "Workout: Import Workouts",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_lastSessionForExercise",
+			"title": "Workout: Last Session For Exercise",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_listExercises",
+			"title": "Workout: List Exercises",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_listLocations",
+			"title": "Workout: List Locations",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_listPrograms",
+			"title": "Workout: List Programs",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_listSessions",
+			"title": "Workout: List Sessions",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_listStandards",
+			"title": "Workout: List Standards",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_listWorkouts",
+			"title": "Workout: List Workouts",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_muscleGroupStats",
+			"title": "Workout: Muscle Group Stats",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_muscleGroupTrend",
+			"title": "Workout: Muscle Group Trend",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_programMuscleLoad",
+			"title": "Workout: Program Muscle Load",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_removeSet",
+			"title": "Workout: Remove Set",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_reorderPrograms",
+			"title": "Workout: Reorder Programs",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_reorderWorkouts",
+			"title": "Workout: Reorder Workouts",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_replaceSessionExercise",
+			"title": "Workout: Replace Session Exercise",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_replaceTemplateExercise",
+			"title": "Workout: Replace Template Exercise",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_sessionMuscleLoad",
+			"title": "Workout: Session Muscle Load",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_sessionsByMuscleGroup",
+			"title": "Workout: Sessions By Muscle Group",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_setActiveProgram",
+			"title": "Workout: Set Active Program",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_skipWorkout",
+			"title": "Workout: Skip Workout",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_unskipWorkout",
+			"title": "Workout: Unskip Workout",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "workout_updateExercise",
+			"title": "Workout: Update Exercise",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updateExerciseNote",
+			"title": "Workout: Update Exercise Note",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updateLocation",
+			"title": "Workout: Update Location",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updatePlannedExercise",
+			"title": "Workout: Update Planned Exercise",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updateProgram",
+			"title": "Workout: Update Program",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updateSessionLocation",
+			"title": "Workout: Update Session Location",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updateSessionNotes",
+			"title": "Workout: Update Session Notes",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updateSet",
+			"title": "Workout: Update Set",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updateTemplateExercise",
+			"title": "Workout: Update Template Exercise",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_updateWorkout",
+			"title": "Workout: Update Workout",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_upsertGuide",
+			"title": "Workout: Upsert Guide",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "workout_workoutMuscleLoad",
+			"title": "Workout: Workout Muscle Load",
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "read-only: fetches or computes data for the signed-in account and changes no state; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		}
+	]
+}
