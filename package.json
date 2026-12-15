@@ -1,6 +1,6 @@
 {
   "name": "macromaxxing",
-  "packageManager": "yarn@4.12.0",
+  "packageManager": "yarn@4.19.0",
   "type": "module",
   "workspaces": [
     "packages/*",
