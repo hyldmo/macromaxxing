@@ -1,4 +1,3 @@
-import type { AbsoluteMacros } from '@macromaxxing/db'
 import { Globe } from 'lucide-react'
 import type { FC } from 'react'
 import { Link } from 'react-router'
@@ -8,16 +7,17 @@ import type { RouterOutput } from '~/lib/trpc'
 import { MacroBar } from './MacroBar'
 import { MacroRing } from './MacroRing'
 
-type Recipe = RouterOutput['recipe']['list'][number]
+type Recipe = RouterOutput['recipe']['list']['items'][number]
 
 export interface RecipeCardProps {
 	recipe: Recipe
-	portion: AbsoluteMacros
-	totalWeight: number
 	isMine?: boolean
 }
 
-export const RecipeCard: FC<RecipeCardProps> = ({ recipe, portion, totalWeight, isMine }) => (
+export const RecipeCard: FC<RecipeCardProps> = ({
+	recipe: { portionMacros: portion, cookedWeight, ...recipe },
+	isMine
+}) => (
 	<Link to={`/recipes/${recipe.id}`}>
 		<div
 			className={cn(
@@ -47,7 +47,7 @@ export const RecipeCard: FC<RecipeCardProps> = ({ recipe, portion, totalWeight, 
 					</span>
 				</div>
 				<p className="text-ink-faint text-xs">
-					{`${recipe.recipeIngredients.length} items / ${recipe.portionSize ? `${recipe.portionSize}g portion` : `${totalWeight.toFixed(0)}g dish`}`}
+					{`${recipe.ingredientCount} items / ${recipe.portionSize ? `${recipe.portionSize}g portion` : `${cookedWeight.toFixed(0)}g dish`}`}
 				</p>
 				<div className="mt-1 flex items-center gap-3 font-mono text-xs">
 					<span className="text-macro-protein">P {portion.protein.toFixed(0)}g</span>

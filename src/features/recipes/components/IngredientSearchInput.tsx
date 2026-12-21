@@ -211,8 +211,8 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 	const settingsQuery = trpc.settings.get.useQuery(undefined, { enabled: isSignedIn })
 	// Unfiltered on purpose: `handlePaste` matches every pasted line against the whole library.
 	const ingredientsQuery = trpc.ingredient.list.useQuery()
-	// Recipes go the other way — the library outgrew `recipe.list`'s 50-row cap, so a subrecipe
-	// past that page was unreachable however you spelled it. Match server-side; `fuzzyMatch` below
+	// Recipes go the other way — the library outgrew a 50-row page, so a subrecipe past that page
+	// was unreachable however you spelled it. Match server-side; `fuzzyMatch` below
 	// still ranks and highlights, it just no longer decides what exists.
 	const debouncedSearchName = parseSingleIngredient(debouncedSearch)?.name ?? debouncedSearch
 	const recipesQuery = trpc.recipe.search.useQuery(

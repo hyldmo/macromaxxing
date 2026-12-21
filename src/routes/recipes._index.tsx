@@ -1,58 +1,63 @@
-import { by, Order } from '@hyldmo/by'
-import type { AbsoluteMacros, Recipe } from '@macromaxxing/db'
+import { keepPreviousData } from '@tanstack/react-query'
 import { Import, Plus } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Button, Card, Input, Select, Spinner, TRPCError } from '~/components/ui'
 import { RecipeCard } from '~/features/recipes/components/RecipeCard'
 import { RecipeImportDialog } from '~/features/recipes/components/RecipeImportDialog'
-import { calculateRecipeMacros } from '~/features/recipes/utils/macros'
-import { cn, prefetchRoute, useDocumentTitle, usePersistentState, useUser } from '~/lib'
-import { fuzzyMatch } from '~/lib/fuzzy'
-import { trpc } from '~/lib/trpc'
-
-export const clientLoader = () => prefetchRoute(utils => [utils.recipe.list.ensureData()])
+import { cn, prefetchRoute, readStoredValue, useDocumentTitle, usePersistentState, useUser } from '~/lib'
+import { type RouterInput, trpc } from '~/lib/trpc'
+import type { Route } from './+types/recipes._index'
 
 type Filter = 'all' | 'mine'
 
-type Sort = 'recent' | keyof AbsoluteMacros | keyof Recipe
+type Sort = NonNullable<Extract<RouterInput['recipe']['list'], object>['sort']>
 const sortOptions: Sort[] = ['recent', 'protein', 'carbs', 'fat', 'kcal', 'fiber', 'name']
 
 const SORT_STORAGE_KEY = 'macromaxxing:recipeSort'
 const isSort = (v: unknown): v is Sort => typeof v === 'string' && (sortOptions as string[]).includes(v)
+
+/** One builder for the page and its loader, so the prefetch lands on the query key the page reads. */
+const listInput = (search: string, filter: Filter, sort: Sort) => ({
+	search: search.trim() || undefined,
+	mine: filter === 'mine',
+	sort
+})
+
+export const clientLoader = ({ request }: Route.ClientLoaderArgs) =>
+	prefetchRoute(utils => [
+		utils.recipe.list.prefetchInfinite(
+			listInput(
+				new URL(request.url).searchParams.get('search') ?? '',
+				'all',
+				readStoredValue(SORT_STORAGE_KEY, isSort, 'recent')
+			)
+		)
+	])
 
 export default function RecipeListPage() {
 	useDocumentTitle('Recipes')
 	const [searchParams, setSearchParams] = useSearchParams()
 	const search = searchParams.get('search') ?? ''
 	const setSearch = (value: string) => setSearchParams(value ? { search: value } : {}, { replace: true })
+	const [debouncedSearch, setDebouncedSearch] = useState(search)
 	const [filter, setFilter] = useState<Filter>('all')
 	const [sort, setSort] = usePersistentState<Sort>(SORT_STORAGE_KEY, isSort, 'recent')
 	const [showImport, setShowImport] = useState(false)
 	const { user } = useUser()
-	const recipesQuery = trpc.recipe.list.useQuery()
 
-	const recipesWithMacros = useMemo(() => {
-		if (!recipesQuery.data) return []
-		return recipesQuery.data.map(recipe => {
-			const { portion, cookedWeight } = calculateRecipeMacros(recipe)
-			return { recipe, portion, cookedWeight, isMine: recipe.userId === user?.id }
-		})
-	}, [recipesQuery.data, user?.id])
+	useEffect(() => {
+		const timer = setTimeout(() => setDebouncedSearch(search), 300)
+		return () => clearTimeout(timer)
+	}, [search])
 
-	const sortedRecipes = useMemo(() => {
-		const filtered = recipesWithMacros.filter(r => (filter === 'mine' ? r.isMine : true))
-		const searched = search ? filtered.filter(r => fuzzyMatch(search, r.recipe.name) !== null) : filtered
-		return searched.toSorted(
-			by(v => {
-				if (sort in v.portion) return v.portion[sort as keyof typeof v.portion]
-				if (sort in v.recipe) return v.recipe[sort as keyof typeof v.recipe]
-				return v.recipe.createdAt
-			}, Order.Desc)
-		)
-	}, [recipesWithMacros, filter, search, sort])
-
-	const myRecipeCount = recipesWithMacros.filter(r => r.isMine).length
+	// Each search/filter/sort is a new query key, so hold the last results rather than blanking to a spinner.
+	const recipesQuery = trpc.recipe.list.useInfiniteQuery(listInput(debouncedSearch, filter, sort), {
+		getNextPageParam: page => page.nextCursor,
+		placeholderData: keepPreviousData
+	})
+	const recipes = recipesQuery.data?.pages.flatMap(page => page.items) ?? []
+	const myRecipeCount = recipesQuery.data?.pages[0]?.mineCount ?? 0
 
 	return (
 		<div className="space-y-3">
@@ -119,7 +124,7 @@ export default function RecipeListPage() {
 
 			{recipesQuery.error && <TRPCError error={recipesQuery.error} />}
 
-			{sortedRecipes.length === 0 && !recipesQuery.isLoading && (
+			{recipes.length === 0 && !recipesQuery.isLoading && (
 				<Card className="py-12 text-center text-ink-faint">
 					{search
 						? 'No recipes match your search.'
@@ -130,16 +135,22 @@ export default function RecipeListPage() {
 			)}
 
 			<div className="grid gap-2">
-				{sortedRecipes.map(({ recipe, portion, cookedWeight, isMine }) => (
-					<RecipeCard
-						key={recipe.id}
-						recipe={recipe}
-						portion={portion}
-						totalWeight={cookedWeight}
-						isMine={isMine}
-					/>
+				{recipes.map(recipe => (
+					<RecipeCard key={recipe.id} recipe={recipe} isMine={recipe.userId === user?.id} />
 				))}
 			</div>
+			{recipesQuery.hasNextPage && (
+				<div className="flex justify-center">
+					<Button
+						variant="outline"
+						onClick={() => recipesQuery.fetchNextPage()}
+						disabled={recipesQuery.isFetchingNextPage}
+					>
+						{recipesQuery.isFetchingNextPage && <Spinner className="size-4" />}
+						Load more
+					</Button>
+				</div>
+			)}
 			<RecipeImportDialog open={showImport} onClose={() => setShowImport(false)} />
 		</div>
 	)
