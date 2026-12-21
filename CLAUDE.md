@@ -467,11 +467,15 @@ No shadows — borders-only depth strategy.
 ## API Structure
 
 ```
-trpc.recipe.list/get/create/update/delete
+trpc.recipe.get/create/update/delete
+trpc.recipe.list                            # Library page feed (infinite query): same lean rows as search, plus
+                                            #   filters search/mine/sort and cursor paging ({ items, nextCursor,
+                                            #   mineCount }). recent/name sort in SQL and load one page; a macro
+                                            #   sort prices EVERY match, sorts, then slices, because a per-page
+                                            #   sort would rank only the rows that happened to load.
 trpc.recipe.search                          # Lean picker feed: SQL name match, per-portion macros computed
                                             #   server-side, NO nested ingredients. Filters: search, limit/offset.
-                                            #   Use for "find a recipe to log/plan"; recipe.list is the library
-                                            #   page's fat payload (capped at 50) and must not be searched over.
+                                            #   Use for "find a recipe to log/plan".
 trpc.recipe.addIngredient/updateIngredient/removeIngredient
 trpc.recipe.addSubrecipe                    # Add recipe as subrecipe component (with cycle detection)
 trpc.ingredient.list/create/update/delete/findOrCreate/batchFindOrCreate
@@ -872,6 +876,11 @@ Silent failures and runtime-only issues — things `yarn check` won't catch.
 - CI needs `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` — the latter bypasses `/memberships` which fails with scoped tokens
 - `wrangler d1 execute --file` resolves paths from the workspace wrangler runs in, not cwd. Use absolute paths in scripts.
 - **Wrangler `d1 migrations apply` only reads flat `*.sql` files** — Drizzle v1 beta generates `<tag>/migration.sql` subdirectories that wrangler silently skips. `yarn db:generate` runs a post-step (`db:flatten`) that copies each `<tag>/migration.sql` → `<tag>.sql` with `IF NOT EXISTS` added to `CREATE TABLE`/`CREATE INDEX` statements (makes migrations idempotent if tracking drifts). Both the subdirs (for drizzle-kit) and flat copies (for wrangler) are committed. After `db:generate`, always commit the new flat `.sql` file alongside the subdirectory.
+  - **Wrangler applies flat files in name order, and the first six predate the timestamp prefix.** The initial
+    schema must stay `0000_motionless_scorpion`: the Drizzle v1 upgrade once renamed it to `20260204121118_…`,
+    which sorted it after `0001`–`0005`, so a fresh `yarn db:migrate` hit `no such table: recipes`. Production
+    never noticed, because it only runs the migrations it has not recorded yet. Never rename `0001`–`0005`: their
+    `ALTER TABLE` statements are not idempotent, and production would run them again under the new names.
 - D1 supports FTS5 but Drizzle can't model it — use raw SQL migrations + `db.all()` queries
 - `wrangler d1 export` errors on virtual tables (FTS5). Use `d1 time-travel` for backups instead.
 - D1 has no Drizzle transactions — use `db.batch([stmt1, stmt2])` for atomic multi-statement writes

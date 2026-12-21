@@ -1,5 +1,7 @@
 import {
 	calculateRecipeMacros,
+	type Recipe,
+	type RecipeMacroSource,
 	recipeIngredients,
 	recipes,
 	type TypeIDString,
@@ -93,17 +95,56 @@ const updateIngredientSchema = z.object({
 const visibleRecipes = (userId: string | undefined) =>
 	userId ? { OR: [{ isPublic: true }, { userId }] } : { isPublic: true }
 
+/**
+ * Word-wise AND, not one match on the whole string, because `fuzzyMatch` (src/lib/fuzzy) gates on
+ * exactly that and the recipe-editor picker still ranks with it client-side. A single LIKE would
+ * demand the words be contiguous, so "latte protein" would find nothing.
+ */
+const nameMatchesAllWords = (search: string | undefined) => {
+	const terms = search?.split(/\s+/).filter(Boolean) ?? []
+	if (!terms.length) return {}
+	return {
+		RAW: (t: typeof recipes) =>
+			sql.join(
+				terms.map(
+					term => sql`lower(${t.name}) like ${`%${escapeLikePattern(term.toLowerCase())}%`} escape '\\'`
+				),
+				sql` and `
+			)
+	}
+}
+
+type RecipeWithIngredients = RecipeMacroSource & Pick<Recipe, 'id' | 'name' | 'image' | 'isPublic' | 'userId'>
+
+/** Lean row for `list` and `search`: the portion is priced here, so no ingredient tree ships. */
+function toRecipeSummary(recipe: RecipeWithIngredients) {
+	const { cookedWeight, portion } = calculateRecipeMacros(recipe)
+	return {
+		id: recipe.id,
+		name: recipe.name,
+		image: recipe.image,
+		isPublic: recipe.isPublic,
+		userId: recipe.userId,
+		ingredientCount: recipe.recipeIngredients.length,
+		portionSize: recipe.portionSize,
+		cookedWeight,
+		portionMacros: portion,
+		// How many portions a cook-up yields, i.e. what `addToInventory` should pre-fill.
+		// A null portionSize means the whole thing is one portion — premades always land here.
+		defaultPortions: recipe.portionSize ? Math.round(cookedWeight / recipe.portionSize) : 1
+	}
+}
+
 const DEFAULT_SEARCH_LIMIT = 20
+const DEFAULT_LIST_LIMIT = 50
 
 export const recipesRouter = router({
 	/**
-	 * Name-matched picker feed. Separate from `list` because the two want opposite payloads: `list`
-	 * ships every nested ingredient (+ its units, + subrecipe trees) so the library page can derive
-	 * macros and open an editor — an order of magnitude more bytes than a picker needs, and capped at
-	 * 50 rows. Prod passed 50 recipes in Aug 2026, so a recipe outside the 50 most-recently-touched
-	 * was already unfindable in the meal-plan modal no matter what you typed: the search ran
-	 * client-side over a page the server had already truncated. Match in SQL, price the portion here,
-	 * and leave the ingredients home — `recipe.get` is where those belong.
+	 * Name-matched picker feed. Prod passed 50 recipes in Aug 2026, and the old `list` was capped at
+	 * 50, so a recipe outside the 50 most-recently-touched was unfindable in the meal-plan modal no
+	 * matter what you typed: the search ran client-side over a page the server had already truncated.
+	 * Match in SQL, price the portion here, and leave the ingredients home — `recipe.get` is where
+	 * those belong.
 	 */
 	search: publicProcedure
 		.meta({
@@ -112,57 +153,71 @@ export const recipesRouter = router({
 		})
 		.input(z.object({ search: searchField, ...paginationFields }).optional())
 		.query(async ({ ctx, input }) => {
-			// Word-wise AND, not one match on the whole string, because `fuzzyMatch` (src/lib/fuzzy)
-			// gates on exactly that and the recipe-editor picker still ranks with it client-side. A
-			// single LIKE would demand the words be contiguous, so the server would drop candidates
-			// the client was about to score — "latte protein" would find nothing.
-			const terms = input?.search?.split(/\s+/).filter(Boolean) ?? []
 			const rows = await ctx.db.query.recipes.findMany({
-				where: {
-					...visibleRecipes(ctx.user?.id),
-					...(terms.length
-						? {
-								RAW: t =>
-									sql.join(
-										terms.map(
-											term =>
-												sql`lower(${t.name}) like ${`%${escapeLikePattern(term.toLowerCase())}%`} escape '\\'`
-										),
-										sql` and `
-									)
-							}
-						: {})
-				},
+				where: { ...visibleRecipes(ctx.user?.id), ...nameMatchesAllWords(input?.search) },
 				with: recipeIngredientsWith,
 				orderBy: { updatedAt: 'desc' },
 				limit: input?.limit ?? DEFAULT_SEARCH_LIMIT,
 				offset: input?.offset ?? 0
 			})
-			return rows.map(recipe => {
-				const { cookedWeight, portion } = calculateRecipeMacros(recipe)
-				return {
-					id: recipe.id,
-					name: recipe.name,
-					image: recipe.image,
-					portionSize: recipe.portionSize,
-					cookedWeight,
-					portionMacros: portion,
-					// How many portions a cook-up yields, i.e. what `addToInventory` should pre-fill.
-					// A null portionSize means the whole thing is one portion — premades always land here.
-					defaultPortions: recipe.portionSize ? Math.round(cookedWeight / recipe.portionSize) : 1
-				}
-			})
+			return rows.map(toRecipeSummary)
 		}),
 
-	list: publicProcedure.meta({ description: 'List all recipes with macro summaries' }).query(async ({ ctx }) => {
-		const result = await ctx.db.query.recipes.findMany({
-			where: visibleRecipes(ctx.user?.id),
-			with: recipeIngredientsWith,
-			orderBy: { updatedAt: 'desc' },
-			limit: 50
+	/**
+	 * The library page, one page at a time. Recent and name sort in SQL and load one page. A macro
+	 * sort has no column to order by (the portion is priced from the ingredient tree), so it loads
+	 * every match, prices and sorts them all, then slices — a page of a per-page sort would rank
+	 * only the rows that happened to load.
+	 */
+	list: publicProcedure
+		.meta({
+			description:
+				'List recipes (your own plus public ones) with per-portion macros, one page at a time. Filters: search (every whitespace-separated word must appear in the name), mine (only your own), sort (recent = newest first, name = A-Z, or a per-portion macro = highest first), limit. Pass nextCursor back as cursor for the next page; null means no more. mineCount is how many recipes you own. Use recipe.get for ingredients.'
 		})
-		return result
-	}),
+		.input(
+			z
+				.object({
+					search: searchField,
+					mine: z.boolean().optional(),
+					sort: z.enum(['recent', 'name', 'protein', 'carbs', 'fat', 'kcal', 'fiber']).optional(),
+					limit: paginationFields.limit,
+					// Nullable because tRPC sends `cursor: null` for an infinite query's first page.
+					cursor: z.number().int().min(0).nullish()
+				})
+				.optional()
+		)
+		.query(async ({ ctx, input }) => {
+			const sort = input?.sort ?? 'recent'
+			const limit = input?.limit ?? DEFAULT_LIST_LIMIT
+			const offset = input?.cursor ?? 0
+			const userId = ctx.user?.id
+			const sortsInSql = sort === 'recent' || sort === 'name'
+			const [rows, mineCount] = await Promise.all([
+				ctx.db.query.recipes.findMany({
+					where: {
+						// Never `{ userId: undefined }`: an undefined filter drops the clause and lists private rows.
+						...(input?.mine && userId ? { userId } : visibleRecipes(userId)),
+						...nameMatchesAllWords(input?.search)
+					},
+					with: recipeIngredientsWith,
+					orderBy: sort === 'name' ? { name: 'asc', id: 'asc' } : { createdAt: 'desc', id: 'desc' },
+					// One extra row tells us whether another page exists.
+					...(sortsInSql ? { limit: limit + 1, offset } : {})
+				}),
+				userId ? ctx.db.$count(recipes, eq(recipes.userId, userId)) : 0
+			])
+			const summaries = rows.map(toRecipeSummary)
+			const page = sortsInSql
+				? summaries
+				: summaries
+						.sort((a, b) => b.portionMacros[sort] - a.portionMacros[sort])
+						.slice(offset, offset + limit + 1)
+			return {
+				items: page.slice(0, limit),
+				nextCursor: page.length > limit ? offset + limit : null,
+				mineCount
+			}
+		}),
 
 	get: publicProcedure
 		.meta({ description: 'Get recipe details with ingredients and macros' })
