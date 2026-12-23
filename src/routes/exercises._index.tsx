@@ -3,7 +3,7 @@ import { startCase } from 'es-toolkit'
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Card, Input, LinkButton, Spinner, TRPCError } from '~/components/ui'
+import { Card, LinkButton, SearchInput, Spinner, TRPCError } from '~/components/ui'
 import { ExerciseCard } from '~/features/exercises/components/ExerciseCard'
 import { ExerciseTable } from '~/features/exercises/components/ExerciseTable'
 import { BodyMap } from '~/features/workouts/components/BodyMap'
@@ -25,16 +25,15 @@ export default function ExerciseListPage() {
 	const muscleParam = searchParams.get('muscle')
 	const muscle = MUSCLE_GROUPS.find(m => m === muscleParam) ?? null
 
-	const updateParams = (next: { search?: string; muscle?: MuscleGroup | null }) => {
-		const nextSearch = next.search ?? search
-		const nextMuscle = next.muscle === undefined ? muscle : next.muscle
-		const params: Record<string, string> = {}
-		if (nextSearch) params.search = nextSearch
-		if (nextMuscle) params.muscle = nextMuscle
-		setSearchParams(params, { replace: true })
-	}
-	const setSearch = (value: string) => updateParams({ search: value })
-	const toggleMuscle = (m: MuscleGroup) => updateParams({ muscle: muscle === m ? null : m })
+	const toggleMuscle = (m: MuscleGroup) =>
+		setSearchParams(
+			params => {
+				if (muscle === m) params.delete('muscle')
+				else params.set('muscle', m)
+				return params
+			},
+			{ replace: true }
+		)
 	const [sortKey, setSortKey] = useState<'name' | 'type' | 'tier'>('name')
 	const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
 	const [hoveredExercise, setHoveredExercise] = useState<Exercise | null>(null)
@@ -102,7 +101,7 @@ export default function ExerciseListPage() {
 				</div>
 
 				<div className="flex items-center gap-2">
-					<Input placeholder="Search exercises..." value={search} onChange={e => setSearch(e.target.value)} />
+					<SearchInput placeholder="Search exercises..." />
 					<div className="flex shrink-0 gap-1">
 						{(['name', 'type', 'tier'] as const).map(key => (
 							<button

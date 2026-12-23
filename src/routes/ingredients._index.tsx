@@ -1,9 +1,10 @@
+import { keepPreviousData } from '@tanstack/react-query'
 import { startCase } from 'es-toolkit'
 import { ArrowDown, ArrowUp, NotebookPenIcon, Package, Pencil, Plus, ScanLine, Sparkles, Trash2 } from 'lucide-react'
 import { Fragment, useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { USDA } from '~/components/icons'
-import { Button, Card, Input, Spinner, TRPCError } from '~/components/ui'
+import { Button, Card, SearchInput, Spinner, TRPCError } from '~/components/ui'
 import { IngredientForm } from '~/features/ingredients/components/IngredientForm'
 import { BarcodeScanDialog } from '~/features/recipes/components/BarcodeScanDialog'
 import { MacroBar } from '~/features/recipes/components/MacroBar'
@@ -21,9 +22,8 @@ export const clientLoader = ({ request }: Route.ClientLoaderArgs) => {
 
 export default function IngredientListPage() {
 	useDocumentTitle('Ingredients')
-	const [searchParams, setSearchParams] = useSearchParams()
+	const [searchParams] = useSearchParams()
 	const search = searchParams.get('search') ?? ''
-	const setSearch = (value: string) => setSearchParams(value ? { search: value } : {}, { replace: true })
 	const [showForm, setShowForm] = useState(false)
 	const [showBarcodeDialog, setShowBarcodeDialog] = useState(false)
 	// A packaged product read off its label. It lands here rather than in the recipe library,
@@ -36,7 +36,9 @@ export default function IngredientListPage() {
 	const userId = user?.id
 	const utils = trpc.useUtils()
 
-	const ingredientsQuery = trpc.ingredient.list.useQuery(search ? { search } : undefined)
+	const ingredientsQuery = trpc.ingredient.list.useQuery(search ? { search } : undefined, {
+		placeholderData: keepPreviousData
+	})
 	const deleteMutation = trpc.ingredient.delete.useMutation({
 		onSuccess: () => utils.ingredient.list.invalidate()
 	})
@@ -123,7 +125,7 @@ export default function IngredientListPage() {
 			)}
 
 			<div className="flex items-center gap-2">
-				<Input placeholder="Search ingredients..." value={search} onChange={e => setSearch(e.target.value)} />
+				<SearchInput placeholder="Search ingredients..." />
 				<div className="flex shrink-0 gap-1">
 					{(['recent', 'name', 'protein', 'kcal'] as const).map(key => (
 						<button
@@ -149,7 +151,7 @@ export default function IngredientListPage() {
 				</div>
 			)}
 
-			{filtered.length === 0 && !ingredientsQuery.isLoading && (
+			{filtered.length === 0 && !ingredientsQuery.isLoading && !ingredientsQuery.isPlaceholderData && (
 				<Card className="py-12 text-center text-ink-faint">
 					{search ? 'No ingredients match your search.' : 'No ingredients yet.'}
 				</Card>

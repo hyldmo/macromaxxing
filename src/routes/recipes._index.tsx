@@ -2,7 +2,7 @@ import { keepPreviousData } from '@tanstack/react-query'
 import { Import, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Button, Card, Input, Select, Spinner, TRPCError } from '~/components/ui'
+import { Button, Card, SearchInput, Select, Spinner, TRPCError } from '~/components/ui'
 import { RecipeCard } from '~/features/recipes/components/RecipeCard'
 import { RecipeImportDialog } from '~/features/recipes/components/RecipeImportDialog'
 import { cn, prefetchRoute, readStoredValue, useDocumentTitle, usePersistentState, useUser } from '~/lib'
@@ -37,9 +37,8 @@ export const clientLoader = ({ request }: Route.ClientLoaderArgs) =>
 
 export default function RecipeListPage() {
 	useDocumentTitle('Recipes')
-	const [searchParams, setSearchParams] = useSearchParams()
+	const [searchParams] = useSearchParams()
 	const search = searchParams.get('search') ?? ''
-	const setSearch = (value: string) => setSearchParams(value ? { search: value } : {}, { replace: true })
 	const [debouncedSearch, setDebouncedSearch] = useState(search)
 	const [filter, setFilter] = useState<Filter>('all')
 	const [sort, setSort] = usePersistentState<Sort>(SORT_STORAGE_KEY, isSort, 'recent')
@@ -113,7 +112,7 @@ export default function RecipeListPage() {
 			</div>
 
 			<div className="flex items-center gap-2">
-				<Input placeholder="Search recipes..." value={search} onChange={e => setSearch(e.target.value)} />
+				<SearchInput placeholder="Search recipes..." />
 			</div>
 
 			{recipesQuery.isLoading && (
