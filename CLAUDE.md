@@ -446,6 +446,9 @@ No shadows — borders-only depth strategy.
 - Always prefer using TypeID types, like `Exercise['id]` instead of strings.
 - Shared types live in `@macromaxxing/db` (packages/db/types.ts), re-exported via `~/lib/` for frontend (e.g. `~/lib/macros`)
 - Forms use `Input` from `~/components/ui/Input`
+- List-page search boxes use `SearchInput` from `~/components/ui`; the page reads the term from `?search=`. Never bind an
+  input's `value` to a search param: a navigation commits after the route's `clientLoader`, and React drops every key
+  typed before that
 - Buttons use `Button` with variants: `default`, `destructive`, `outline`, `ghost`. `Button` defaults to `type="button"` — pass `type="submit"` explicitly for form submit buttons (silent failure otherwise).
 - Connected toggle groups use `ButtonGroup` from `~/components/ui` — supports `size` (`sm`/`md`), `expandedLabel` for hover-to-expand, and read-only mode (omit `onChange`). Do NOT use inline button groups.
 - Cards use `Card`, `CardHeader`, `CardContent` from `~/components/ui/Card`
