@@ -43,10 +43,16 @@ export default function CookModePage() {
 
 	const { cookedWeight, portionSize } = calculations
 	const hasPortions = recipe.portionSize != null
-	const basePortions = cookedWeight / portionSize
-	const activePortions = targetPortions ?? Math.round(basePortions)
+	// Whole portions, so the recipe's own count shows the amounts as written: a yield of 4.99 is 5, not a rescale
+	const basePortions = Math.max(1, Math.round(cookedWeight / portionSize))
+	const activePortions = targetPortions ?? basePortions
 	const effectiveBatchSize = hasPortions ? activePortions / basePortions : batchSize
 	const totalPortions = Math.round(basePortions * effectiveBatchSize * 10) / 10
+	// Scaled amounts from 10 up read as whole numbers (343 ml, not 342.9). Unscaled ones stay as typed.
+	const scaleAmount = (amount: number) => {
+		const scaled = amount * effectiveBatchSize
+		return effectiveBatchSize !== 1 && scaled >= 10 ? Math.round(scaled) : scaled
+	}
 
 	return (
 		<div className="mx-auto max-w-2xl space-y-6">
@@ -85,7 +91,7 @@ export default function CookModePage() {
 				{hasPortions ? (
 					<BatchMultiplierPills
 						value={activePortions}
-						base={Math.round(basePortions)}
+						base={basePortions}
 						onChange={setTargetPortions}
 						portionMode
 					/>
@@ -106,8 +112,7 @@ export default function CookModePage() {
 				const ingredients = rows.map(row => ({
 					...row,
 					amountGrams: row.amountGrams * effectiveBatchSize,
-					displayAmount:
-						row.displayAmount || row.subrecipeId ? (row.displayAmount ?? 1) * effectiveBatchSize : null
+					displayAmount: row.displayAmount || row.subrecipeId ? scaleAmount(row.displayAmount ?? 1) : null
 				}))
 				return (
 					<section key={id ?? recipe.id} className="space-y-4">
