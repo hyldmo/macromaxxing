@@ -33,6 +33,9 @@ export const cookedWeightSchema = z.object({
 	cookedWeight: z.number().describe('Estimated cooked weight in grams after typical cooking')
 })
 
+// Keep the local fallback out of the JSON schema for strict structured outputs.
+const recipeMinutes = z.int().nonnegative().nullable().catch(null).meta({ default: undefined })
+
 export const parsedRecipeSchema = z.object({
 	name: z.string().describe('Recipe name/title'),
 	ingredients: z
@@ -60,6 +63,8 @@ export const parsedRecipeSchema = z.object({
 		.describe('List of ingredients with amounts'),
 	instructions: z.string().describe('Cooking instructions as plain text, preserving step numbering'),
 	servings: z.number().nullable().describe('Number of servings/portions, null if not specified'),
+	prepMinutes: recipeMinutes.describe('Explicit preparation time in minutes, or null'),
+	cookMinutes: recipeMinutes.describe('Explicit cooking time in minutes, or null'),
 	// A plain string: strict structured outputs (OpenAI, the ChatGPT plan) reject `format: uri`. Checked after parsing.
 	imageUrl: z.string().nullable().describe('Absolute https URL of the main recipe image if visible on the page')
 })
@@ -105,6 +110,8 @@ export const RECIPE_AI_PROMPT = `
 Parse this recipe into structured data.
 Extract the recipe name, all ingredients with numeric amounts and units (use metric where possible: g, ml, dl, tbsp, tsp, cup, pcs, large, medium, small),
 cooking instructions as numbered steps, and number of servings.
+Convert explicitly stated prep and cook times to whole minutes. Keep zero. Use null for each missing or invalid time.
+Never infer times from individual steps or the total time.
 
 For each ingredient, separate the base ingredient name from any preparation method:
 - "1 red onion, finely chopped" → name: "Red Onion", amount: 1, unit: "pcs", preparation: "finely chopped"

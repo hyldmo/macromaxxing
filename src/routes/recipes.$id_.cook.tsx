@@ -7,7 +7,9 @@ import { BatchMultiplierPills } from '~/features/recipes/components/BatchMultipl
 import { CookIngredientList } from '~/features/recipes/components/CookIngredientList'
 import { CookInstructionSteps } from '~/features/recipes/components/CookInstructionSteps'
 import { CookPortionSummary } from '~/features/recipes/components/CookPortionSummary'
+import { RecipeTimes } from '~/features/recipes/components/RecipeTimes'
 import { useRecipeCalculations } from '~/features/recipes/hooks/useRecipeCalculations'
+import { cookingSections } from '~/features/recipes/utils/sections'
 import { getImageAttribution, getImageUrl, isExternalImage, prefetchRoute, useDocumentTitle } from '~/lib'
 import { trpc } from '~/lib/trpc'
 import type { Route } from './+types/recipes.$id_.cook'
@@ -50,13 +52,16 @@ export default function CookModePage() {
 		<div className="mx-auto max-w-2xl space-y-6">
 			{recipeQuery.error && <TRPCError error={recipeQuery.error} />}
 			{/* Header */}
-			<div className="flex items-center gap-3">
-				<Link to={`/recipes/${id}`}>
-					<Button variant="ghost" size="icon">
-						<ArrowLeft className="size-4" />
-					</Button>
-				</Link>
-				<h1 className="font-semibold text-ink text-lg">{recipe.name}</h1>
+			<div className="space-y-1">
+				<div className="flex items-center gap-3">
+					<Link to={`/recipes/${id}`}>
+						<Button variant="ghost" size="icon">
+							<ArrowLeft className="size-4" />
+						</Button>
+					</Link>
+					<h1 className="font-semibold text-ink text-lg">{recipe.name}</h1>
+				</div>
+				<RecipeTimes recipe={recipe} />
 			</div>
 
 			{/* Recipe image */}
@@ -78,7 +83,12 @@ export default function CookModePage() {
 			{/* Batch multiplier + portion count */}
 			<div className="space-y-2">
 				{hasPortions ? (
-					<BatchMultiplierPills value={activePortions} onChange={setTargetPortions} portionMode />
+					<BatchMultiplierPills
+						value={activePortions}
+						base={Math.round(basePortions)}
+						onChange={setTargetPortions}
+						portionMode
+					/>
 				) : (
 					<BatchMultiplierPills value={batchSize} onChange={setBatchSize} />
 				)}
@@ -91,15 +101,28 @@ export default function CookModePage() {
 				</p>
 			</div>
 
-			{/* Ingredients checklist */}
-			{recipe.recipeIngredients.length > 0 && (
-				<CookIngredientList ingredients={recipe.recipeIngredients} batchSize={effectiveBatchSize} />
-			)}
-
-			{/* Method steps */}
-			{recipe.instructions?.trim() && (
-				<CookInstructionSteps markdown={recipe.instructions} ingredients={recipe.recipeIngredients} />
-			)}
+			{cookingSections(recipe).map(({ id, name, ingredients: rows, instructions }) => {
+				if (!(rows.length || instructions?.trim())) return null
+				const ingredients = rows.map(row => ({
+					...row,
+					amountGrams: row.amountGrams * effectiveBatchSize,
+					displayAmount:
+						row.displayAmount || row.subrecipeId ? (row.displayAmount ?? 1) * effectiveBatchSize : null
+				}))
+				return (
+					<section key={id ?? recipe.id} className="space-y-4">
+						{name && (
+							<h2 className="border-edge border-t pt-4 font-semibold text-ink text-lg [overflow-wrap:anywhere]">
+								{name}
+							</h2>
+						)}
+						{ingredients.length > 0 && <CookIngredientList ingredients={ingredients} />}
+						{instructions?.trim() && (
+							<CookInstructionSteps markdown={instructions} ingredients={ingredients} />
+						)}
+					</section>
+				)
+			})}
 
 			{/* Per-portion macro summary */}
 			<CookPortionSummary portion={calculations.portion} />

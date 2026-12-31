@@ -248,6 +248,24 @@
 			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
 		},
 		{
+			"name": "recipe_addSection",
+			"title": "Recipe: Add Section",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
+			"name": "recipe_addSubrecipe",
+			"title": "Recipe: Add Subrecipe",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"justification": "writes new owned records, so a retry can create a duplicate; closed-world: operates only on the bounded Macromaxxing account data."
+		},
+		{
 			"name": "recipe_create",
 			"title": "Recipe: Create",
 			"readOnlyHint": false,
@@ -293,6 +311,15 @@
 			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
 		},
 		{
+			"name": "recipe_removeSection",
+			"title": "Recipe: Remove Section",
+			"readOnlyHint": false,
+			"destructiveHint": true,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "writes and permanently deletes the owned record it names, so hosts should confirm before calling; closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
 			"name": "recipe_search",
 			"title": "Recipe: Search",
 			"readOnlyHint": true,
@@ -313,6 +340,15 @@
 		{
 			"name": "recipe_updateIngredient",
 			"title": "Recipe: Update Ingredient",
+			"readOnlyHint": false,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": true,
+			"justification": "mutation on the signed-in account (does not delete); closed-world: operates only on the bounded Macromaxxing account data; safe to retry with the same arguments."
+		},
+		{
+			"name": "recipe_updateSection",
+			"title": "Recipe: Update Section",
 			"readOnlyHint": false,
 			"destructiveHint": false,
 			"openWorldHint": false,

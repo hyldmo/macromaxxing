@@ -26,8 +26,16 @@ export interface MacroCellProps {
 export const MacroCell: FC<MacroCellProps> = ({ grams, weight, macro, className }) => {
 	const pct = weight ? macroPercentage(grams, weight) : undefined
 	return (
-		<td className={cn('px-2 py-1.5 text-right font-mono text-sm', className)}>
-			{isPresent(pct) && <span className="text-ink-faint text-xs">{pct.toFixed(0)}% </span>}
+		<td
+			className={cn(
+				'px-2 py-1.5 text-right font-mono text-sm max-sm:px-0.5 max-sm:text-center max-sm:text-xs',
+				className
+			)}
+		>
+			<span className="text-ink-muted text-xs sm:hidden">
+				{macro === 'kcal' ? 'kcal' : macro[0].toUpperCase()}{' '}
+			</span>
+			{isPresent(pct) && <span className="text-ink-faint text-xs max-sm:hidden">{pct.toFixed(0)}% </span>}
 			<span className={cn('font-medium', macroColorClass[macro])}>{formatMacro(grams, macro)}</span>
 		</td>
 	)

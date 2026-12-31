@@ -25,8 +25,8 @@ export const SubrecipeExpandedRows: FC<SubrecipeExpandedRowsProps> = ({
 			const macros = calculateIngredientMacros(ri.ingredient, scaledGrams)
 			const isLast = i === subrecipeIngredients.length - 1
 			return (
-				<tr key={ri.id} className="border-edge/30 border-b bg-surface-2/30">
-					<td className="px-2 py-1 text-sm">
+				<tr key={ri.id} className="border-edge/30 border-b bg-surface-2/30 max-sm:grid max-sm:grid-cols-4">
+					<td className="px-2 py-1 text-sm max-sm:col-span-3 max-sm:[overflow-wrap:anywhere]">
 						<div className="flex items-baseline gap-1 pl-8 text-ink-muted">
 							<span className="text-ink-faint">{isLast ? '└─' : '├─'}</span>
 							<span>{ri.ingredient.name}</span>
@@ -45,7 +45,7 @@ export const SubrecipeExpandedRows: FC<SubrecipeExpandedRowsProps> = ({
 						className="hidden 2xl:table-cell"
 					/>
 					<MacroCell grams={macros.kcal} macro="kcal" />
-					{!readOnly && <td />}
+					{!readOnly && <td className="max-sm:hidden" />}
 				</tr>
 			)
 		})}

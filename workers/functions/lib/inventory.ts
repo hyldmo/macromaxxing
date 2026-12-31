@@ -52,6 +52,8 @@ export function ingredientAsTarget(ingredient: LoadedIngredient): InventoryTarge
 		userId: ingredient.userId,
 		name: ingredient.name,
 		instructions: null,
+		prepMinutes: null,
+		cookMinutes: null,
 		cookedWeight: null,
 		discardedFat: null,
 		portionSize: INGREDIENT_PORTION_GRAMS,
@@ -64,6 +66,7 @@ export function ingredientAsTarget(ingredient: LoadedIngredient): InventoryTarge
 			{
 				id: null,
 				recipeId: null,
+				sectionId: null,
 				ingredientId: ingredient.id,
 				subrecipeId: null,
 				amountGrams: INGREDIENT_PORTION_GRAMS,

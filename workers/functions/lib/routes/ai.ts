@@ -1,7 +1,6 @@
-import { extractPreparation, type HttpsUrl, isVolumeUnit, recipes, zodTypeID } from '@macromaxxing/db'
+import { extractPreparation, type HttpsUrl, isVolumeUnit } from '@macromaxxing/db'
 import { TRPCError } from '@trpc/server'
 import { Output } from 'ai'
-import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import {
 	extractJsonLdProduct,
@@ -113,7 +112,6 @@ export const aiRouter = router({
 	generateInstructions: protectedProcedure
 		.input(
 			z.object({
-				recipeId: zodTypeID('rcp'),
 				ingredients: z.array(z.object({ name: z.string(), grams: z.number() })),
 				preprompt: z.string().optional()
 			})
@@ -130,11 +128,6 @@ export const aiRouter = router({
 				prompt: `${GENERATE_INSTRUCTIONS_PROMPT}${prepromptContext}\n\nIngredients: ${ingredientList}`,
 				fallback: settings.modelFallback
 			})
-
-			await ctx.db
-				.update(recipes)
-				.set({ instructions: output.instructions, updatedAt: Date.now() })
-				.where(and(eq(recipes.id, input.recipeId), eq(recipes.userId, ctx.user.id)))
 
 			return output
 		}),
@@ -181,6 +174,8 @@ export const aiRouter = router({
 						ingredients: ingredients.map(i => ({ ...i, preparation: i.preparation ?? null })),
 						instructions: jsonLd.instructions,
 						servings: jsonLd.servings,
+						prepMinutes: jsonLd.prepMinutes,
+						cookMinutes: jsonLd.cookMinutes,
 						imageUrl: jsonLd.image,
 						source: 'structured' as const
 					}

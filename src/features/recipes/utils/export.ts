@@ -1,6 +1,7 @@
 import type { AbsoluteMacros } from '@macromaxxing/db'
 import type { RouterOutput } from '~/lib/trpc'
-import { formatIngredientAmount } from './format'
+import { formatIngredientAmount, formatRecipeTimes } from './format'
+import { cookingSections } from './sections'
 
 type Recipe = RouterOutput['recipe']['get']
 
@@ -39,6 +40,8 @@ export function formatRecipe(recipe: Recipe, calculations: RecipeCalculations): 
 	const lines: string[] = []
 
 	lines.push(`# Recipe: ${recipe.name}`)
+	const times = formatRecipeTimes(recipe)
+	if (times) lines.push(times)
 
 	const portions = Math.round(calculations.cookedWeight / calculations.portionSize)
 	if (portions > 1) {
@@ -49,11 +52,13 @@ export function formatRecipe(recipe: Recipe, calculations: RecipeCalculations): 
 		lines.push(`Cooked weight: ${Math.round(calculations.cookedWeight)}g`)
 	}
 
-	if (recipe.recipeIngredients.length > 0) {
-		lines.push('')
-		lines.push('## Ingredients')
-		for (const ri of recipe.recipeIngredients) {
-			lines.push(formatIngredientLine(ri))
+	for (const { name, ingredients, instructions } of cookingSections(recipe)) {
+		if (name) lines.push('', `## ${name}`)
+		if (ingredients.length) {
+			lines.push('', name ? '### Ingredients' : '## Ingredients', ...ingredients.map(formatIngredientLine))
+		}
+		if (name && instructions?.trim()) {
+			lines.push('', '### Method', instructions.trim())
 		}
 	}
 
@@ -68,7 +73,7 @@ export function formatRecipe(recipe: Recipe, calculations: RecipeCalculations): 
 		lines.push(`(−${Math.round(recipe.discardedFat)}g discarded fat)`)
 	}
 
-	if (recipe.instructions?.trim()) {
+	if (!recipe.sections?.length && recipe.instructions?.trim()) {
 		lines.push('')
 		lines.push('## Method')
 		lines.push(recipe.instructions.trim())

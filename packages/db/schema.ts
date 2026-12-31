@@ -179,6 +179,8 @@ export const recipes = sqliteTable(
 			.references(() => users.id),
 		name: text('name').notNull(),
 		instructions: text('instructions'),
+		prepMinutes: integer('prep_minutes'),
+		cookMinutes: integer('cook_minutes'),
 		cookedWeight: real('cooked_weight'), // nullable, null = use raw total
 		discardedFat: real('discarded_fat'), // grams of rendered fat left in the pan, subtracted from totals (null = none)
 		portionSize: real('portion_size'), // null = entire dish is 1 portion
@@ -191,6 +193,22 @@ export const recipes = sqliteTable(
 	t => [index('recipes_user_id_idx').on(t.userId)]
 )
 
+export const recipeSections = sqliteTable(
+	'recipe_sections',
+	{
+		id: typeidCol('rcs')('id')
+			.primaryKey()
+			.$defaultFn(() => newId('rcs')),
+		recipeId: typeidCol('rcp')('recipe_id')
+			.notNull()
+			.references(() => recipes.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		instructions: text('instructions'),
+		sortOrder: integer('sort_order').notNull()
+	},
+	t => [index('recipe_sections_recipe_id_idx').on(t.recipeId)]
+)
+
 export const recipeIngredients = sqliteTable(
 	'recipe_ingredients',
 	{
@@ -200,6 +218,7 @@ export const recipeIngredients = sqliteTable(
 		recipeId: typeidCol('rcp')('recipe_id')
 			.notNull()
 			.references(() => recipes.id, { onDelete: 'cascade' }),
+		sectionId: typeidCol('rcs')('section_id').references(() => recipeSections.id, { onDelete: 'set null' }),
 		ingredientId: typeidCol('ing')('ingredient_id').references(() => ingredients.id), // null when subrecipe
 		subrecipeId: typeidCol('rcp')('subrecipe_id').references(() => recipes.id), // null when ingredient
 		amountGrams: real('amount_grams').notNull(),

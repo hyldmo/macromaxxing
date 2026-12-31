@@ -1,26 +1,48 @@
 import {
 	calculateRecipeMacros,
+	newId,
 	type Recipe,
 	type RecipeMacroSource,
 	recipeIngredients,
+	recipeSections,
 	recipes,
 	type TypeIDString,
 	zImageSource,
 	zodTypeID
 } from '@macromaxxing/db'
 import { TRPCError } from '@trpc/server'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, ne, type SQLWrapper, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Database } from '../db'
 import { escapeLikePattern, paginationFields, searchField } from '../list-inputs'
 import { protectedProcedure, publicProcedure, router } from '../trpc'
 
-async function assertRecipeOwnership(db: Database, recipeId: TypeIDString<'rcp'>, userId: string) {
+async function assertRecipeOwnership(
+	db: Database,
+	recipeId: TypeIDString<'rcp'>,
+	userId: string,
+	sectionId?: TypeIDString<'rcs'> | null
+) {
 	const recipe = await db.query.recipes.findFirst({
-		where: { id: recipeId, userId }
+		where: { id: recipeId, userId, ...(sectionId && { sections: { id: sectionId } }) },
+		columns: { id: true }
 	})
 	if (!recipe) throw new TRPCError({ code: 'NOT_FOUND' })
-	return recipe
+}
+
+async function getOwnedSection(db: Database, id: TypeIDString<'rcs'>, userId: string) {
+	const section = await db.query.recipeSections.findFirst({ where: { id, recipe: { userId } } })
+	if (!section) throw new TRPCError({ code: 'NOT_FOUND' })
+	return section
+}
+
+// Read both methods inside the batch so a concurrent edit cannot be lost between the read and the move.
+function mergeInstructions(first: SQLWrapper, second: SQLWrapper | string | null) {
+	return sql`nullif(concat_ws(${'\n\n'}, nullif(${first}, ''), nullif(${second}, '')), '')`
+}
+
+function nextSortOrder(table: typeof recipeIngredients | typeof recipeSections, recipeId: Recipe['id']) {
+	return sql`(select coalesce(max(${table.sortOrder}), -1) + 1 from ${table} where ${table.recipeId} = ${recipeId})`
 }
 
 /** Shared `with` shape for recipe queries that load full ingredient data */
@@ -34,20 +56,22 @@ const recipeIngredientsWith = {
 } as const
 
 const recipeIngredientsWithOrdered = {
+	sections: { orderBy: { sortOrder: 'asc', id: 'asc' } },
 	recipeIngredients: {
-		with: {
-			ingredient: { with: { units: true } },
-			subrecipe: { with: { recipeIngredients: { with: { ingredient: true } } } }
-		},
-		orderBy: { sortOrder: 'asc' as const }
+		...recipeIngredientsWith.recipeIngredients,
+		orderBy: { sortOrder: 'asc' }
 	}
 } as const
+
+const minutes = z.number().int().nonnegative().nullish()
 
 // TODO: Replace with drizzle-zod once Buffer type detection is fixed for Cloudflare Workers
 // See: https://github.com/drizzle-team/drizzle-orm/pull/5192
 const insertRecipeSchema = z.object({
 	name: z.string().min(1),
 	instructions: z.string().optional(),
+	prepMinutes: minutes,
+	cookMinutes: minutes,
 	sourceUrl: z.string().url().nullable().optional()
 })
 
@@ -55,6 +79,8 @@ const updateRecipeSchema = z.object({
 	id: zodTypeID('rcp'),
 	name: z.string().min(1).optional(),
 	instructions: z.string().nullable().optional(),
+	prepMinutes: minutes,
+	cookMinutes: minutes,
 	cookedWeight: z.number().positive().nullable().optional(),
 	discardedFat: z
 		.number()
@@ -69,6 +95,7 @@ const updateRecipeSchema = z.object({
 
 const addIngredientSchema = z.object({
 	recipeId: zodTypeID('rcp'),
+	sectionId: zodTypeID('rcs').nullish(),
 	ingredientId: zodTypeID('ing'),
 	amountGrams: z.number().positive(),
 	displayUnit: z.string().nullable().optional(),
@@ -78,6 +105,7 @@ const addIngredientSchema = z.object({
 
 const updateIngredientSchema = z.object({
 	id: zodTypeID('rci'),
+	sectionId: zodTypeID('rcs').nullish(),
 	amountGrams: z.number().positive().optional(),
 	displayUnit: z.string().nullable().optional(),
 	displayAmount: z.number().positive().nullable().optional(),
@@ -114,7 +142,8 @@ const nameMatchesAllWords = (search: string | undefined) => {
 	}
 }
 
-type RecipeWithIngredients = RecipeMacroSource & Pick<Recipe, 'id' | 'name' | 'image' | 'isPublic' | 'userId'>
+type RecipeWithIngredients = RecipeMacroSource &
+	Pick<Recipe, 'id' | 'name' | 'image' | 'isPublic' | 'userId' | 'prepMinutes' | 'cookMinutes'>
 
 /** Lean row for `list` and `search`: the portion is priced here, so no ingredient tree ships. */
 function toRecipeSummary(recipe: RecipeWithIngredients) {
@@ -125,6 +154,8 @@ function toRecipeSummary(recipe: RecipeWithIngredients) {
 		image: recipe.image,
 		isPublic: recipe.isPublic,
 		userId: recipe.userId,
+		prepMinutes: recipe.prepMinutes,
+		cookMinutes: recipe.cookMinutes,
 		ingredientCount: recipe.recipeIngredients.length,
 		portionSize: recipe.portionSize,
 		cookedWeight,
@@ -149,7 +180,7 @@ export const recipesRouter = router({
 	search: publicProcedure
 		.meta({
 			description:
-				'Search recipes by name, returning per-portion macros only (no nested ingredients). Use this to find a recipe to log or plan; use recipe.get for its ingredients. Every whitespace-separated word must appear in the name, in any order. Filters: search, limit/offset.'
+				'Search recipes by name to find a recipe to log or plan. Results include prep and cook times in minutes and per-portion macros. Each word in search must appear in the name, in any order. Set limit and offset to page through results. Use recipe.get for ingredients.'
 		})
 		.input(z.object({ search: searchField, ...paginationFields }).optional())
 		.query(async ({ ctx, input }) => {
@@ -172,7 +203,7 @@ export const recipesRouter = router({
 	list: publicProcedure
 		.meta({
 			description:
-				'List recipes (your own plus public ones) with per-portion macros, one page at a time. Filters: search (every whitespace-separated word must appear in the name), mine (only your own), sort (recent = newest first, name = A-Z, or a per-portion macro = highest first), limit. Pass nextCursor back as cursor for the next page; null means no more. mineCount is how many recipes you own. Use recipe.get for ingredients.'
+				'List your recipes and public recipes with prep and cook times in minutes and per-portion macros. Each word in search must appear in the name. Set mine to show only your recipes. The sort options are recent (newest first), name (A-Z), or a per-portion macro (highest first). Set limit for page size. Pass nextCursor as cursor for the next page. A null nextCursor marks the last page. mineCount is how many recipes you own. Use recipe.get for ingredients.'
 		})
 		.input(
 			z
@@ -220,7 +251,9 @@ export const recipesRouter = router({
 		}),
 
 	get: publicProcedure
-		.meta({ description: 'Get recipe details with ingredients and macros' })
+		.meta({
+			description: 'Get a recipe with ordered cooking sections and a flat ingredient list keyed by sectionId'
+		})
 		.input(z.object({ id: zodTypeID('rcp') }))
 		.query(async ({ ctx, input }) => {
 			const recipe = await ctx.db.query.recipes.findFirst({
@@ -244,6 +277,8 @@ export const recipesRouter = router({
 					userId: ctx.user.id,
 					name: input.name,
 					instructions: input.instructions,
+					prepMinutes: input.prepMinutes,
+					cookMinutes: input.cookMinutes,
 					sourceUrl: input.sourceUrl ?? null,
 					createdAt: now,
 					updatedAt: now
@@ -253,7 +288,10 @@ export const recipesRouter = router({
 		}),
 
 	update: protectedProcedure
-		.meta({ description: 'Update recipe name, instructions, portions, discarded fat, or visibility' })
+		.meta({
+			description:
+				'Update recipe name, instructions, prep and cook times, portions, discarded fat, or visibility. Set prepMinutes or cookMinutes to null to clear that time.'
+		})
 		.input(updateRecipeSchema)
 		.mutation(async ({ ctx, input }) => {
 			const { id, isPublic, image, ...updates } = input
@@ -266,10 +304,12 @@ export const recipesRouter = router({
 					updatedAt: Date.now()
 				})
 				.where(and(eq(recipes.id, id), eq(recipes.userId, ctx.user.id)))
-			return ctx.db.query.recipes.findFirst({
-				where: { id },
+			const recipe = await ctx.db.query.recipes.findFirst({
+				where: { id, userId: ctx.user.id },
 				with: recipeIngredientsWithOrdered
 			})
+			if (!recipe) throw new TRPCError({ code: 'NOT_FOUND' })
+			return recipe
 		}),
 
 	delete: protectedProcedure
@@ -289,28 +329,121 @@ export const recipesRouter = router({
 			await ctx.db.delete(recipes).where(eq(recipes.id, input.id))
 		}),
 
+	addSection: protectedProcedure
+		.meta({
+			description:
+				'Append a cooking section. Set includeUnsectioned to move all unassigned ingredients and the recipe instructions into it. Any new instructions follow the existing ones.'
+		})
+		.input(
+			z.object({
+				recipeId: zodTypeID('rcp'),
+				name: z.string().trim().min(1),
+				instructions: z.string().optional(),
+				includeUnsectioned: z.boolean().optional()
+			})
+		)
+		.mutation(async ({ ctx, input }) => {
+			const { recipeId, name, instructions, includeUnsectioned } = input
+			await assertRecipeOwnership(ctx.db, recipeId, ctx.user.id)
+			const id = newId('rcs')
+			const method = sql`(select ${recipes.instructions} from ${recipes} where ${recipes.id} = ${recipeId})`
+			const moveIngredients = ctx.db
+				.update(recipeIngredients)
+				.set({ sectionId: id })
+				.where(and(eq(recipeIngredients.recipeId, recipeId), isNull(recipeIngredients.sectionId)))
+			const [[section]] = await ctx.db.batch([
+				ctx.db
+					.insert(recipeSections)
+					.values({
+						id,
+						recipeId,
+						name,
+						instructions: includeUnsectioned
+							? mergeInstructions(method, instructions ?? null)
+							: instructions,
+						sortOrder: nextSortOrder(recipeSections, recipeId)
+					})
+					.returning(),
+				ctx.db
+					.update(recipes)
+					.set({ updatedAt: Date.now(), instructions: includeUnsectioned ? null : undefined })
+					.where(eq(recipes.id, recipeId)),
+				...(includeUnsectioned ? [moveIngredients] : [])
+			])
+			return section
+		}),
+
+	updateSection: protectedProcedure
+		.meta({
+			description: 'Rename a section, edit its instructions or swap positions with the section at sortOrder'
+		})
+		.input(
+			z.object({
+				id: zodTypeID('rcs'),
+				name: z.string().trim().min(1).optional(),
+				instructions: z.string().nullish(),
+				sortOrder: z.number().int().optional()
+			})
+		)
+		.mutation(async ({ ctx, input }) => {
+			const { id, ...updates } = input
+			const section = await getOwnedSection(ctx.db, id, ctx.user.id)
+			if (Object.values(updates).every(value => value === undefined)) return section
+			const swap =
+				updates.sortOrder !== undefined && updates.sortOrder !== section.sortOrder
+					? ctx.db
+							.update(recipeSections)
+							.set({ sortOrder: section.sortOrder })
+							.where(
+								and(
+									eq(recipeSections.recipeId, section.recipeId),
+									eq(recipeSections.sortOrder, updates.sortOrder),
+									ne(recipeSections.id, id)
+								)
+							)
+					: null
+			const [[updated]] = await ctx.db.batch([
+				ctx.db.update(recipeSections).set(updates).where(eq(recipeSections.id, id)).returning(),
+				...(swap ? [swap] : []),
+				ctx.db.update(recipes).set({ updatedAt: Date.now() }).where(eq(recipes.id, section.recipeId))
+			])
+			return updated
+		}),
+
+	removeSection: protectedProcedure
+		.meta({
+			description:
+				'Remove a cooking section. Its ingredients become unassigned and its instructions return to the recipe.'
+		})
+		.input(z.object({ id: zodTypeID('rcs') }))
+		.mutation(async ({ ctx, input }) => {
+			const { id, recipeId } = await getOwnedSection(ctx.db, input.id, ctx.user.id)
+			const method = sql`(select ${recipeSections.instructions} from ${recipeSections} where ${recipeSections.id} = ${id})`
+			await ctx.db.batch([
+				ctx.db
+					.update(recipes)
+					.set({ updatedAt: Date.now(), instructions: mergeInstructions(recipes.instructions, method) })
+					.where(eq(recipes.id, recipeId)),
+				ctx.db.delete(recipeSections).where(eq(recipeSections.id, id))
+			])
+		}),
+
 	addIngredient: protectedProcedure
-		.meta({ description: 'Add an ingredient to a recipe by ingredient ID' })
+		.meta({ description: 'Add an ingredient to a recipe by ingredient ID, optionally in a cooking section' })
 		.input(addIngredientSchema)
 		.mutation(async ({ ctx, input }) => {
-			await assertRecipeOwnership(ctx.db, input.recipeId, ctx.user.id)
-			// Get next sort order
-			const existing = await ctx.db
-				.select()
-				.from(recipeIngredients)
-				.where(eq(recipeIngredients.recipeId, input.recipeId))
-			const sortOrder = existing.length
-
+			await assertRecipeOwnership(ctx.db, input.recipeId, ctx.user.id, input.sectionId)
 			const [newIngredient] = await ctx.db
 				.insert(recipeIngredients)
 				.values({
 					recipeId: input.recipeId,
+					sectionId: input.sectionId,
 					ingredientId: input.ingredientId,
 					amountGrams: input.amountGrams,
 					displayUnit: input.displayUnit ?? null,
 					displayAmount: input.displayAmount ?? null,
 					preparation: input.preparation ?? null,
-					sortOrder
+					sortOrder: nextSortOrder(recipeIngredients, input.recipeId)
 				})
 				.returning()
 
@@ -327,19 +460,27 @@ export const recipesRouter = router({
 		}),
 
 	addSubrecipe: protectedProcedure
+		.meta({ description: 'Add portions of a recipe as an ingredient, optionally in a cooking section' })
 		.input(
 			z.object({
 				recipeId: zodTypeID('rcp'),
+				sectionId: zodTypeID('rcs').nullish(),
 				subrecipeId: zodTypeID('rcp'),
 				portions: z.number().positive().default(1)
 			})
 		)
 		.mutation(async ({ ctx, input }) => {
-			await assertRecipeOwnership(ctx.db, input.recipeId, ctx.user.id)
+			await assertRecipeOwnership(ctx.db, input.recipeId, ctx.user.id, input.sectionId)
 			// Prevent self-reference
 			if (input.recipeId === input.subrecipeId) {
 				throw new Error('A recipe cannot contain itself as a subrecipe')
 			}
+
+			const subrecipe = await ctx.db.query.recipes.findFirst({
+				where: { id: input.subrecipeId, ...visibleRecipes(ctx.user.id) },
+				with: { recipeIngredients: { with: { ingredient: true } } }
+			})
+			if (!subrecipe) throw new TRPCError({ code: 'NOT_FOUND' })
 
 			// Cycle detection: walk subrecipeId's own subrecipes recursively
 			async function hasCycle(currentId: TypeIDString<'rcp'>, targetId: TypeIDString<'rcp'>): Promise<boolean> {
@@ -357,36 +498,23 @@ export const recipesRouter = router({
 				throw new Error('Adding this subrecipe would create a circular reference')
 			}
 
-			// Load subrecipe to compute effective portion size
-			const subrecipe = await ctx.db.query.recipes.findFirst({
-				where: { id: input.subrecipeId },
-				with: { recipeIngredients: { with: { ingredient: true } } }
-			})
-			if (!subrecipe) throw new Error('Subrecipe not found')
-
 			// Calculate effective portion size
 			const rawTotal = subrecipe.recipeIngredients.reduce((sum, ri) => sum + ri.amountGrams, 0)
 			const effectiveCookedWeight = subrecipe.cookedWeight ?? rawTotal - (subrecipe.discardedFat ?? 0)
 			const effectivePortionSize = subrecipe.portionSize ?? effectiveCookedWeight
 			const amountGrams = input.portions * effectivePortionSize
 
-			// Get next sort order
-			const existing = await ctx.db
-				.select()
-				.from(recipeIngredients)
-				.where(eq(recipeIngredients.recipeId, input.recipeId))
-			const sortOrder = existing.length
-
 			const [newRow] = await ctx.db
 				.insert(recipeIngredients)
 				.values({
 					recipeId: input.recipeId,
+					sectionId: input.sectionId,
 					ingredientId: null,
 					subrecipeId: input.subrecipeId,
 					amountGrams,
 					displayUnit: 'portions',
 					displayAmount: input.portions,
-					sortOrder
+					sortOrder: nextSortOrder(recipeIngredients, input.recipeId)
 				})
 				.returning()
 
@@ -402,13 +530,15 @@ export const recipesRouter = router({
 		}),
 
 	updateIngredient: protectedProcedure
-		.meta({ description: 'Update ingredient amount, unit, or preparation in a recipe' })
+		.meta({
+			description: 'Edit an ingredient or move it to a cooking section. Set sectionId to null to unassign it.'
+		})
 		.input(updateIngredientSchema)
 		.mutation(async ({ ctx, input }) => {
 			const { id, ...updates } = input
 			const ri = await ctx.db.query.recipeIngredients.findFirst({ where: { id } })
 			if (!ri) throw new TRPCError({ code: 'NOT_FOUND' })
-			await assertRecipeOwnership(ctx.db, ri.recipeId, ctx.user.id)
+			await assertRecipeOwnership(ctx.db, ri.recipeId, ctx.user.id, input.sectionId)
 
 			await ctx.db.update(recipeIngredients).set(updates).where(eq(recipeIngredients.id, id))
 

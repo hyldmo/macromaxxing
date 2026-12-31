@@ -1,8 +1,8 @@
-import { extractPreparation, type Ingredient } from '@macromaxxing/db'
+import { extractPreparation, type Ingredient, type RecipeSection } from '@macromaxxing/db'
 import { keepPreviousData } from '@tanstack/react-query'
 import { BookOpen, ClipboardPaste, Database, Plus, ScanLine, Search, Sparkles } from 'lucide-react'
 import { type FC, useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Card, Input, Spinner, TRPCError } from '~/components/ui'
+import { Button, Card, Input, Spinner, TRPCError, type TRPCErrorProps } from '~/components/ui'
 import type { OFFProduct } from '~/lib'
 import { FuzzyHighlight, fuzzyMatch, offUnits, useUser } from '~/lib'
 import { type RouterOutput, trpc } from '~/lib/trpc'
@@ -11,6 +11,7 @@ import { MacroBar } from './MacroBar'
 
 export interface IngredientSearchInputProps {
 	recipeId: RouterOutput['recipe']['get']['id']
+	sectionId?: RecipeSection['id'] | null
 	onAddPending?: (name: string) => void
 	onRemovePending?: (name: string) => void
 }
@@ -189,13 +190,18 @@ function parseIngredientList(
 	return results
 }
 
-export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId, onAddPending, onRemovePending }) => {
+export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({
+	recipeId,
+	sectionId,
+	onAddPending,
+	onRemovePending
+}) => {
 	const [search, setSearch] = useState('')
 	const [debouncedSearch, setDebouncedSearch] = useState('')
 	const [showDropdown, setShowDropdown] = useState(false)
 	const [pastedIngredients, setPastedIngredients] = useState<ParsedIngredient[]>([])
 	const [isProcessingPaste, setIsProcessingPaste] = useState(false)
-	const [pasteError, setPasteError] = useState<Error | null>(null)
+	const [error, setError] = useState<TRPCErrorProps['error']>(null)
 	const [creatingFdcId, setCreatingFdcId] = useState<number | null>(null)
 	const [showBarcodeDialog, setShowBarcodeDialog] = useState(false)
 	const inputRef = useRef<HTMLInputElement>(null)
@@ -219,49 +225,46 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 		{ search: debouncedSearchName.trim() || undefined },
 		{ enabled: debouncedSearchName.trim().length > 0, placeholderData: keepPreviousData }
 	)
-	const findOrCreate = trpc.ingredient.findOrCreate.useMutation({
-		onSuccess: () => utils.ingredient.list.invalidate()
-	})
-	const batchFindOrCreate = trpc.ingredient.batchFindOrCreate.useMutation({
-		onSuccess: () => utils.ingredient.list.invalidate()
-	})
-	const addIngredient = trpc.recipe.addIngredient.useMutation({
-		onSuccess: () => {
-			utils.recipe.get.invalidate({ id: recipeId })
+	const showErrors = {
+		onMutate: () => setError(null),
+		onError: (error: TRPCErrorProps['error']) => {
+			setShowDropdown(false)
+			setError(error)
 		}
-	})
+	}
+	const saveIngredient = { ...showErrors, onSuccess: () => utils.ingredient.list.invalidate() }
+	const addToRecipe = { ...showErrors, onSuccess: () => utils.recipe.get.invalidate({ id: recipeId }) }
+	const findOrCreate = trpc.ingredient.findOrCreate.useMutation(saveIngredient)
+	const batchFindOrCreate = trpc.ingredient.batchFindOrCreate.useMutation(saveIngredient)
+	const addIngredient = trpc.recipe.addIngredient.useMutation(addToRecipe)
 	const usdaSearchQuery = trpc.ingredient.searchUSDA.useQuery(
 		{ query: debouncedSearch },
 		{ enabled: debouncedSearch.length >= 2 }
 	)
-	const createFromUSDA = trpc.ingredient.createFromUSDA.useMutation({
-		onSuccess: () => utils.ingredient.list.invalidate()
-	})
-	const addSubrecipe = trpc.recipe.addSubrecipe.useMutation({
-		onSuccess: () => {
-			utils.recipe.get.invalidate({ id: recipeId })
-		}
-	})
-	const createIngredient = trpc.ingredient.create.useMutation({
-		onSuccess: () => utils.ingredient.list.invalidate()
-	})
+	const createFromUSDA = trpc.ingredient.createFromUSDA.useMutation(saveIngredient)
+	const addSubrecipe = trpc.recipe.addSubrecipe.useMutation(addToRecipe)
+	const createIngredient = trpc.ingredient.create.useMutation(saveIngredient)
 
 	const handleBarcodeProduct = useCallback(
 		async (product: OFFProduct) => {
 			setShowBarcodeDialog(false)
-			const ingredient = await createIngredient.mutateAsync({
-				name: product.name,
-				protein: product.per100g.protein,
-				carbs: product.per100g.carbs,
-				fat: product.per100g.fat,
-				kcal: product.per100g.kcal,
-				fiber: product.per100g.fiber,
-				source: 'openfoodfacts',
-				sourceId: product.barcode,
-				units: offUnits(product)
-			})
+			const ingredient = await createIngredient
+				.mutateAsync({
+					name: product.name,
+					protein: product.per100g.protein,
+					carbs: product.per100g.carbs,
+					fat: product.per100g.fat,
+					kcal: product.per100g.kcal,
+					fiber: product.per100g.fiber,
+					source: 'openfoodfacts',
+					sourceId: product.barcode,
+					units: offUnits(product)
+				})
+				.catch(() => null)
+			if (!ingredient) return
 			addIngredient.mutate({
 				recipeId,
+				sectionId,
 				ingredientId: ingredient.id,
 				// OFF records with no serving describe 100 g — that's the amount, not a package
 				amountGrams: product.servingSize ?? 100,
@@ -270,7 +273,7 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 				preparation: null
 			})
 		},
-		[createIngredient, addIngredient, recipeId]
+		[createIngredient, addIngredient, recipeId, sectionId]
 	)
 
 	// Parse search input for amount/unit
@@ -316,14 +319,17 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 		preparation?: string | null
 	) {
 		onAddPending?.(ingredientName)
-		addIngredient.mutate({
-			recipeId,
-			ingredientId,
-			amountGrams,
-			displayUnit: displayUnit ?? null,
-			displayAmount: displayAmount ?? null,
-			preparation: preparation ?? null
-		})
+		addIngredient
+			.mutateAsync({
+				recipeId,
+				sectionId,
+				ingredientId,
+				amountGrams,
+				displayUnit: displayUnit ?? null,
+				displayAmount: displayAmount ?? null,
+				preparation: preparation ?? null
+			})
+			.catch(() => onRemovePending?.(ingredientName))
 		setSearch('')
 		setShowDropdown(false)
 	}
@@ -331,10 +337,12 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 	async function handleSelectUSDA(fdcId: number, name: string) {
 		setCreatingFdcId(fdcId)
 		try {
-			const { ingredient } = await createFromUSDA.mutateAsync({ fdcId, name })
+			const result = await createFromUSDA.mutateAsync({ fdcId, name }).catch(() => null)
+			if (!result) return
 			addIngredient.mutate({
 				recipeId,
-				ingredientId: ingredient.id,
+				sectionId,
+				ingredientId: result.ingredient.id,
 				amountGrams: 100,
 				displayUnit: null,
 				displayAmount: null,
@@ -380,17 +388,18 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 				}
 			}
 
-			addIngredient.mutate({
+			await addIngredient.mutateAsync({
 				recipeId,
+				sectionId,
 				ingredientId: ingredient.id,
 				amountGrams: finalGrams,
 				displayUnit: finalDisplayUnit ?? null,
 				displayAmount: finalDisplayAmount ?? null,
 				preparation: preparation ?? null
 			})
-
-			return ingredient
-		} catch {
+		} catch (err) {
+			if (pastedIngredients.length > 0) throw err
+		} finally {
 			onRemovePending?.(ingredientName)
 		}
 	}
@@ -402,14 +411,13 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 		if (parsed.length > 1) {
 			e.preventDefault()
 			setPastedIngredients(parsed)
-			setPasteError(null)
+			setError(null)
 			setShowDropdown(false)
 		}
 	}
 
 	async function handleAddPastedIngredientsBatch(items: ParsedIngredient[]) {
 		setIsProcessingPaste(true)
-		setPasteError(null)
 		const updated = [...items]
 
 		try {
@@ -436,8 +444,9 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 					}
 				}
 
-				addIngredient.mutate({
+				await addIngredient.mutateAsync({
 					recipeId,
+					sectionId,
 					ingredientId: ingredient.id,
 					amountGrams: finalGrams,
 					displayUnit: item.displayUnit ?? null,
@@ -450,7 +459,6 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 
 			setPastedIngredients([])
 			setIsProcessingPaste(false)
-			utils.recipe.get.invalidate({ id: recipeId })
 		} catch (err) {
 			// Mark all pending items as error
 			for (let i = 0; i < updated.length; i++) {
@@ -460,7 +468,6 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 				}
 			}
 			setPastedIngredients([...updated])
-			setPasteError(err instanceof Error ? err : new Error(String(err)))
 			setIsProcessingPaste(false)
 		}
 	}
@@ -474,7 +481,6 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 		}
 
 		setIsProcessingPaste(true)
-		setPasteError(null)
 		const updated = [...items]
 
 		for (let i = 0; i < updated.length; i++) {
@@ -490,7 +496,6 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 				const errorMsg = err instanceof Error ? err.message : 'Unknown error'
 				updated[i] = { ...item, status: 'error', error: errorMsg }
 				setPastedIngredients([...updated])
-				setPasteError(err instanceof Error ? err : new Error(String(err)))
 				setIsProcessingPaste(false)
 				return // Stop processing on first error
 			}
@@ -499,18 +504,14 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 		// All done successfully
 		setPastedIngredients([])
 		setIsProcessingPaste(false)
-		utils.recipe.get.invalidate({ id: recipeId })
 	}
 
 	function cancelPaste() {
 		setPastedIngredients([])
-		setPasteError(null)
-		findOrCreate.reset()
+		setError(null)
 	}
 
 	function retryPaste() {
-		setPasteError(null)
-		findOrCreate.reset()
 		// Reset failed items back to pending so they get processed
 		const resetItems = pastedIngredients.map<ParsedIngredient>(item =>
 			item.status === 'error' ? { ...item, status: 'pending', error: undefined } : item
@@ -558,7 +559,7 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 					))}
 				</div>
 
-				{pasteError && <TRPCError error={findOrCreate.error ?? batchFindOrCreate.error} className="mb-3" />}
+				{error && <TRPCError error={error} className="mb-3" />}
 
 				<div className="flex gap-2">
 					{hasErrors ? (
@@ -720,7 +721,7 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 										type="button"
 										className="flex w-full flex-col gap-1 px-3 py-2 text-left hover:bg-surface-2"
 										onMouseDown={() => {
-											addSubrecipe.mutate({ recipeId, subrecipeId: recipe.id })
+											addSubrecipe.mutate({ recipeId, sectionId, subrecipeId: recipe.id })
 											setSearch('')
 											setShowDropdown(false)
 										}}
@@ -744,7 +745,6 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 							})}
 						</>
 					)}
-					{addSubrecipe.isError && <TRPCError error={addSubrecipe.error} />}
 					{usdaResults.length > 0 && (
 						<>
 							<div className="border-edge border-t px-3 py-1.5 font-medium text-ink-faint text-xs uppercase tracking-wider">
@@ -783,7 +783,6 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 							Searching USDA...
 						</div>
 					)}
-					{createFromUSDA.isError && <TRPCError error={createFromUSDA.error} />}
 					<button
 						type="button"
 						className="flex w-full items-center gap-2 border-edge border-t px-3 py-2.5 text-left text-accent text-sm hover:bg-surface-2"
@@ -811,11 +810,9 @@ export const IngredientSearchInput: FC<IngredientSearchInputProps> = ({ recipeId
 							: search}
 						"
 					</button>
-					{findOrCreate.isError && <TRPCError error={findOrCreate.error} />}
-					{addIngredient.isError && <TRPCError error={addIngredient.error} />}
 				</Card>
 			)}
-			{createIngredient.isError && <TRPCError error={createIngredient.error} />}
+			{error && <TRPCError error={error} />}
 		</div>
 	)
 }

@@ -1,19 +1,12 @@
 import type { ReactNode } from 'react'
 import { Tooltip } from '~/components/ui'
 import type { RouterOutput } from '~/lib/trpc'
-import { formatIngredientAmount } from './format'
+import { formatCookingAmount } from './format'
 
 export type RecipeIngredient = RouterOutput['recipe']['get']['recipeIngredients'][number]
 
 function escapeRegex(str: string): string {
 	return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function formatTooltip(ri: RecipeIngredient): string {
-	if (ri.displayUnit && ri.displayAmount) {
-		return `${formatIngredientAmount(ri.displayAmount, ri.displayUnit)} (${Math.round(ri.amountGrams)}g)`
-	}
-	return `${Math.round(ri.amountGrams)}g`
 }
 
 function highlightText(text: string, ingredients: RecipeIngredient[], keyPrefix: string): ReactNode[] {
@@ -37,7 +30,7 @@ function highlightText(text: string, ingredients: RecipeIngredient[], keyPrefix:
 		const ri = sorted.find(i => i.ingredient!.name.toLowerCase() === match![1].toLowerCase())
 		if (ri) {
 			result.push(
-				<Tooltip key={`${keyPrefix}-${match.index}`} content={formatTooltip(ri)}>
+				<Tooltip key={`${keyPrefix}-${match.index}`} content={formatCookingAmount(ri)}>
 					<span className="cursor-help text-accent underline decoration-accent/30 underline-offset-2">
 						{match[0]}
 					</span>

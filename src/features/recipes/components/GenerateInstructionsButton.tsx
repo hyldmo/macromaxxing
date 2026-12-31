@@ -1,18 +1,15 @@
-import type { Recipe } from '@macromaxxing/db'
 import { Sparkles } from 'lucide-react'
 import { type FC, useEffect, useRef, useState } from 'react'
 import { Button, SaveButton } from '~/components/ui'
 import { trpc } from '~/lib/trpc'
 
 export interface GenerateInstructionsButtonProps {
-	recipeId: Recipe['id']
 	ingredients: Array<{ name: string; grams: number }>
 	hasExisting: boolean
 	onGenerated: (instructions: string) => void
 }
 
 export const GenerateInstructionsButton: FC<GenerateInstructionsButtonProps> = ({
-	recipeId,
 	ingredients,
 	hasExisting,
 	onGenerated
@@ -20,12 +17,10 @@ export const GenerateInstructionsButton: FC<GenerateInstructionsButtonProps> = (
 	const [open, setOpen] = useState(false)
 	const [preprompt, setPreprompt] = useState('')
 	const popoverRef = useRef<HTMLDivElement>(null)
-	const utils = trpc.useUtils()
 
 	const mutation = trpc.ai.generateInstructions.useMutation({
 		onSuccess: data => {
 			onGenerated(data.instructions)
-			utils.recipe.get.invalidate({ id: recipeId })
 			setOpen(false)
 			setPreprompt('')
 		}
@@ -76,9 +71,7 @@ export const GenerateInstructionsButton: FC<GenerateInstructionsButtonProps> = (
 							size="sm"
 							mutation={mutation}
 							pendingText="Generating..."
-							onClick={() =>
-								mutation.mutate({ recipeId, ingredients, preprompt: preprompt || undefined })
-							}
+							onClick={() => mutation.mutate({ ingredients, preprompt: preprompt || undefined })}
 							rawError
 						>
 							Generate
