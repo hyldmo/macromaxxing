@@ -1,5 +1,43 @@
 import { describe, expect, it } from 'vitest'
-import { scoreUsdaMatch } from './ai-utils'
+import { extractJsonLdRecipe, scoreUsdaMatch } from './ai-utils'
+import { parsedRecipeSchema } from './constants'
+
+describe('recipe times', () => {
+	it('reads only explicit prep and cook durations from a recipe page', () => {
+		function parse(times: Record<string, unknown>) {
+			const recipe = {
+				'@type': 'Recipe',
+				recipeIngredient: ['1 cup rice'],
+				recipeInstructions: 'Simmer for 15 minutes.',
+				totalTime: 'PT30M',
+				...times
+			}
+			return extractJsonLdRecipe(`<script type="application/ld+json">${JSON.stringify(recipe)}</script>`)
+		}
+
+		expect(parse({ prepTime: 'PT0M', cookTime: 'PT1H15M' })).toMatchObject({ prepMinutes: 0, cookMinutes: 75 })
+		expect(parse({ prepTime: 'P1D', cookTime: 'PT90S' })).toMatchObject({ prepMinutes: 1440, cookMinutes: 2 })
+		expect(parse({})).toMatchObject({ prepMinutes: null, cookMinutes: null })
+		expect(parse({ prepTime: 'PT', cookTime: 'PT-5M' })).toMatchObject({ prepMinutes: null, cookMinutes: null })
+	})
+
+	it('keeps valid minutes and clears missing or invalid times in AI output', () => {
+		const recipe = {
+			name: 'Rice',
+			ingredients: [],
+			instructions: 'Simmer for 15 minutes.',
+			servings: 2,
+			imageUrl: null
+		}
+		const times = { prepMinutes: 0, cookMinutes: 15 }
+		expect(parsedRecipeSchema.parse({ ...recipe, ...times })).toMatchObject(times)
+		expect(parsedRecipeSchema.parse(recipe)).toMatchObject({ prepMinutes: null, cookMinutes: null })
+		expect(parsedRecipeSchema.parse({ ...recipe, prepMinutes: -1, cookMinutes: 2.5 })).toMatchObject({
+			prepMinutes: null,
+			cookMinutes: null
+		})
+	})
+})
 
 /** Helper: given a query and list of descriptions, return the best match */
 function bestMatch(query: string, descriptions: string[]): string {

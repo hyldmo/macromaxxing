@@ -113,7 +113,7 @@ export const CookInstructionSteps: FC<CookInstructionStepsProps> = ({ markdown, 
 
 	return (
 		<div>
-			<div className="mb-2 flex items-center gap-2 px-1">
+			<div className="mb-6 flex items-center gap-2 px-1">
 				<h3 className="font-semibold text-ink-muted text-xs uppercase tracking-wider">Method</h3>
 				<span className="font-mono text-ink-faint text-xs tabular-nums">
 					{checkedCount}/{stepCount}
@@ -135,6 +135,7 @@ export const CookInstructionSteps: FC<CookInstructionStepsProps> = ({ markdown, 
 						<button
 							key={`s-${currentStep}`}
 							type="button"
+							aria-pressed={isChecked}
 							onClick={() => toggle(currentStep)}
 							className={cn(
 								'flex w-full items-start gap-3 rounded-sm px-3 py-2 text-left transition-colors',

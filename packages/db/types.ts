@@ -14,6 +14,7 @@ import type {
 	mealPlans,
 	pushSubscriptions,
 	recipeIngredients,
+	recipeSections,
 	recipes,
 	restNotificationJobs,
 	sessionPlannedExercises,
@@ -39,6 +40,7 @@ export type RestNotificationJob = InferSelectModel<typeof restNotificationJobs>
 export type Ingredient = InferSelectModel<typeof ingredients>
 export type IngredientUnit = InferSelectModel<typeof ingredientUnits>
 export type Recipe = InferSelectModel<typeof recipes>
+export type RecipeSection = InferSelectModel<typeof recipeSections>
 export type RecipeIngredient = InferSelectModel<typeof recipeIngredients>
 export type MealPlan = InferSelectModel<typeof mealPlans>
 export type MealPlanInventory = InferSelectModel<typeof mealPlanInventory>

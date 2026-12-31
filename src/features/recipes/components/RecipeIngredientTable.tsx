@@ -1,8 +1,8 @@
 import { closestCenter, DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import type { AbsoluteMacros } from '@macromaxxing/db'
+import { arrayMove, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import type { RecipeSection } from '@macromaxxing/db'
 import { type FC, useCallback, useEffect, useState } from 'react'
-import { Spinner } from '~/components/ui'
+import { Spinner, TRPCError, type TRPCErrorProps } from '~/components/ui'
 import { type RouterOutput, trpc } from '~/lib/trpc'
 import { IngredientSearchInput } from './IngredientSearchInput'
 import { MacroHeader } from './MacroCell'
@@ -13,52 +13,54 @@ type RecipeIngredient = RouterOutput['recipe']['get']['recipeIngredients'][numbe
 
 export interface RecipeIngredientTableProps {
 	recipeId: RouterOutput['recipe']['get']['id']
+	sectionId?: RecipeSection['id'] | null
+	sections?: RecipeSection[]
 	recipeIngredients: RecipeIngredient[]
-	ingredientMacros: AbsoluteMacros[]
 	readOnly?: boolean
 }
 
 export const RecipeIngredientTable: FC<RecipeIngredientTableProps> = ({
 	recipeId,
+	sectionId,
+	sections,
 	recipeIngredients,
-	ingredientMacros,
 	readOnly
 }) => {
 	const [pendingIngredients, setPendingIngredients] = useState<string[]>([])
 	const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
+	const [sortError, setSortError] = useState<TRPCErrorProps['error']>(null)
 	const utils = trpc.useUtils()
 	const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
 
-	const updateMutation = trpc.recipe.updateIngredient.useMutation({
-		onSettled: () => utils.recipe.get.invalidate({ id: recipeId })
-	})
+	const updateMutation = trpc.recipe.updateIngredient.useMutation({ onError: setSortError })
 
-	function handleDragEnd(event: DragEndEvent) {
+	async function handleDragEnd(event: DragEndEvent) {
 		const { active, over } = event
-		if (!over || active.id === over.id) return
+		if (readOnly || !over || active.id === over.id) return
 
 		const oldIndex = recipeIngredients.findIndex(ri => ri.id === active.id)
 		const newIndex = recipeIngredients.findIndex(ri => ri.id === over.id)
 		if (oldIndex === -1 || newIndex === -1) return
 
-		// Optimistic update: reorder in tRPC cache
-		utils.recipe.get.setData({ id: recipeId }, prev => {
-			if (!prev) return prev
-			const reordered = [...prev.recipeIngredients]
-			const [moved] = reordered.splice(oldIndex, 1)
-			reordered.splice(newIndex, 0, moved)
-			return { ...prev, recipeIngredients: reordered.map((ri, i) => ({ ...ri, sortOrder: i })) }
-		})
-
-		// Persist new sort orders for all affected items
+		// Other sections can occupy slots between these rows in the recipe.
+		const reordered = arrayMove(recipeIngredients, oldIndex, newIndex)
+		const replacements = new Map<RecipeIngredient['id'], RecipeIngredient>()
 		const min = Math.min(oldIndex, newIndex)
 		const max = Math.max(oldIndex, newIndex)
-		const reordered = [...recipeIngredients]
-		const [moved] = reordered.splice(oldIndex, 1)
-		reordered.splice(newIndex, 0, moved)
 		for (let i = min; i <= max; i++) {
-			updateMutation.mutate({ id: reordered[i].id, sortOrder: i })
+			const slot = recipeIngredients[i]
+			replacements.set(slot.id, { ...reordered[i], sortOrder: slot.sortOrder })
 		}
+
+		setSortError(null)
+		utils.recipe.get.setData({ id: recipeId }, prev => {
+			if (!prev) return prev
+			return { ...prev, recipeIngredients: prev.recipeIngredients.map(ri => replacements.get(ri.id) ?? ri) }
+		})
+		await Promise.allSettled(
+			Array.from(replacements.values(), ({ id, sortOrder }) => updateMutation.mutateAsync({ id, sortOrder }))
+		)
+		await utils.recipe.get.invalidate({ id: recipeId })
 	}
 
 	const addPending = useCallback((name: string) => {
@@ -90,13 +92,19 @@ export const RecipeIngredientTable: FC<RecipeIngredientTableProps> = ({
 	return (
 		<div className="space-y-2">
 			{!readOnly && (
-				<IngredientSearchInput recipeId={recipeId} onAddPending={addPending} onRemovePending={removePending} />
+				<IngredientSearchInput
+					recipeId={recipeId}
+					sectionId={sectionId}
+					onAddPending={addPending}
+					onRemovePending={removePending}
+				/>
 			)}
+			{sortError && <TRPCError error={sortError} />}
 			<div className="overflow-x-auto rounded-md border border-edge">
 				<DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
 					<SortableContext items={recipeIngredients.map(ri => ri.id)} strategy={verticalListSortingStrategy}>
-						<table className="w-full text-sm">
-							<thead>
+						<table className="w-full text-sm max-sm:block max-sm:[&_tbody]:block">
+							<thead className="max-sm:sr-only">
 								<tr className="border-edge border-b bg-surface-2/50">
 									<th className="px-2 py-1.5 text-left font-medium text-ink-muted text-xs">Item</th>
 									<th className="px-2 py-1.5 text-left font-medium text-ink-muted text-xs">Amount</th>
@@ -108,14 +116,14 @@ export const RecipeIngredientTable: FC<RecipeIngredientTableProps> = ({
 									{!readOnly && <th className="w-8" />}
 								</tr>
 							</thead>
-							{recipeIngredients.map((ri, i) => {
+							{recipeIngredients.map(ri => {
 								const isExpanded = expandedIds.has(ri.id)
 								return (
 									<RecipeIngredientRow
 										key={ri.id}
 										ri={ri}
-										macros={ingredientMacros[i]}
 										recipeId={recipeId}
+										sections={sections}
 										readOnly={readOnly}
 										expanded={isExpanded}
 										onToggleExpand={() => toggleExpand(ri.id)}
@@ -142,7 +150,10 @@ export const RecipeIngredientTable: FC<RecipeIngredientTableProps> = ({
 							{pendingIngredients.length > 0 && (
 								<tbody>
 									{pendingIngredients.map(name => (
-										<tr key={`pending-${name}`} className="border-edge/50 border-b">
+										<tr
+											key={`pending-${name}`}
+											className="border-edge/50 border-b max-sm:[&>td:not(:first-child)]:hidden"
+										>
 											<td className="px-2 py-1.5">
 												<div className="flex items-center gap-2">
 													<Spinner className="size-3" />
@@ -180,7 +191,9 @@ export const RecipeIngredientTable: FC<RecipeIngredientTableProps> = ({
 											className="px-2 py-8 text-center text-ink-faint text-sm"
 										>
 											{readOnly
-												? 'No ingredients in this recipe.'
+												? sections?.length
+													? 'No ingredients in this section.'
+													: 'No ingredients in this recipe.'
 												: 'No ingredients yet. Search above to add some.'}
 										</td>
 										{/* Fiber column, only present at 2xl — see RecipeIngredientRow */}

@@ -11,6 +11,7 @@ import type {
 	MealPlanSlot,
 	Recipe,
 	RecipeIngredient,
+	RecipeSection,
 	User
 } from '@macromaxxing/db'
 import type { D1Row } from './types'
@@ -51,6 +52,9 @@ const ingredientUnits = query<IngredientUnit>(
 	`SELECT iu.* FROM ingredient_units iu JOIN ingredients i ON iu.ingredient_id = i.id WHERE i.user_id = '${USER_ID}'`
 )
 const recipes = query<Recipe>(`SELECT * FROM recipes WHERE user_id = '${USER_ID}'`)
+const recipeSections = query<RecipeSection>(
+	`SELECT s.* FROM recipe_sections s JOIN recipes r ON s.recipe_id = r.id WHERE r.user_id = '${USER_ID}'`
+)
 const recipeIngredients = query<RecipeIngredient>(
 	`SELECT ri.* FROM recipe_ingredients ri JOIN recipes r ON ri.recipe_id = r.id WHERE r.user_id = '${USER_ID}'`
 )
@@ -74,6 +78,7 @@ const sql = [
 	buildInserts('ingredients', ingredients),
 	buildInserts('ingredient_units', ingredientUnits),
 	buildInserts('recipes', recipes),
+	buildInserts('recipe_sections', recipeSections),
 	buildInserts('recipe_ingredients', recipeIngredients),
 	buildInserts('meal_plans', mealPlans),
 	buildInserts('meal_plan_inventory', mealPlanInventory),

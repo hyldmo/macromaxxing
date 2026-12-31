@@ -56,8 +56,17 @@ export const relations = defineRelations(schema, r => ({
 			to: r.users.id,
 			optional: false
 		}),
+		sections: r.many.recipeSections(),
 		recipeIngredients: r.many.recipeIngredients({ alias: 'parentRecipe' }),
 		usedAsSubrecipeIn: r.many.recipeIngredients({ alias: 'subrecipe' })
+	},
+
+	recipeSections: {
+		recipe: r.one.recipes({
+			from: r.recipeSections.recipeId,
+			to: r.recipes.id,
+			optional: false
+		})
 	},
 
 	ingredients: {
@@ -83,6 +92,10 @@ export const relations = defineRelations(schema, r => ({
 			to: r.recipes.id,
 			alias: 'parentRecipe',
 			optional: false
+		}),
+		section: r.one.recipeSections({
+			from: r.recipeIngredients.sectionId,
+			to: r.recipeSections.id
 		}),
 		// ingredientId is nullable (null when subrecipe)
 		ingredient: r.one.ingredients({

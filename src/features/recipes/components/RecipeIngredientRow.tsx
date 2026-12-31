@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import type { AbsoluteMacros } from '@macromaxxing/db'
+import type { RecipeSection } from '@macromaxxing/db'
 import { ChevronDown, ChevronRight, GripVertical, Trash2 } from 'lucide-react'
 import { type FC, useEffect, useState } from 'react'
 import { Link } from 'react-router'
@@ -8,14 +8,15 @@ import { Button, NumberInput, Select, TRPCError } from '~/components/ui'
 import { cn } from '~/lib'
 import { type RouterOutput, trpc } from '~/lib/trpc'
 import { formatIngredientAmount, getAllUnits } from '../utils/format'
+import { calculateIngredientMacros, toIngredientWithAmount } from '../utils/macros'
 import { MacroBar } from './MacroBar'
 import { MacroCell } from './MacroCell'
 import { PreparationInput } from './PreparationInput'
 
 export interface RecipeIngredientRowProps {
 	ri: RouterOutput['recipe']['get']['recipeIngredients'][number]
-	macros: AbsoluteMacros
 	recipeId: RouterOutput['recipe']['get']['id']
+	sections?: RecipeSection[]
 	readOnly?: boolean
 	expanded?: boolean
 	onToggleExpand?: () => void
@@ -23,13 +24,16 @@ export interface RecipeIngredientRowProps {
 
 export const RecipeIngredientRow: FC<RecipeIngredientRowProps> = ({
 	ri,
-	macros,
 	recipeId,
+	sections = [],
 	readOnly,
 	expanded,
 	onToggleExpand
 }) => {
 	const isSubrecipe = ri.subrecipe != null
+	const { per100g, amountGrams } = toIngredientWithAmount(ri)
+	const macros = calculateIngredientMacros(per100g, amountGrams)
+	const canChangeSection = !readOnly && sections.length > 0
 	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: ri.id })
 	const style = { transform: CSS.Translate.toString(transform), transition }
 
@@ -154,12 +158,13 @@ export const RecipeIngredientRow: FC<RecipeIngredientRowProps> = ({
 
 	return (
 		<tbody ref={setNodeRef} style={style} className={cn(isDragging && 'opacity-50')}>
-			<tr className="group border-edge/50 border-b transition-colors hover:bg-surface-2/50">
-				<td className="px-2 py-1.5 font-medium text-sm">
-					<div className="flex items-baseline gap-1">
-						{!(readOnly || isSubrecipe) && (
+			<tr className="group border-edge/50 border-b transition-colors hover:bg-surface-2/50 max-sm:relative max-sm:grid max-sm:grid-cols-4 max-sm:items-center">
+				<td className="px-2 py-1.5 font-medium text-sm max-sm:col-span-2 max-sm:[overflow-wrap:anywhere]">
+					<div className="flex items-baseline gap-1 max-sm:flex-wrap max-sm:[&>div]:max-w-full max-sm:[&_input]:max-w-full">
+						{!readOnly && (!isSubrecipe || canChangeSection) && (
 							<button
 								type="button"
+								aria-label={`Reorder ${itemName}`}
 								className="shrink-0 cursor-grab touch-none self-center text-ink-faint hover:text-ink active:cursor-grabbing"
 								{...attributes}
 								{...listeners}
@@ -204,13 +209,32 @@ export const RecipeIngredientRow: FC<RecipeIngredientRowProps> = ({
 								/>
 							))}
 					</div>
+					{canChangeSection && (
+						<Select<RecipeSection['id'] | ''>
+							aria-label={`Section for ${itemName}`}
+							className="mt-1 h-7 w-full max-w-32 px-1 py-0 font-normal text-ink-muted text-xs sm:ml-4 sm:h-6"
+							value={ri.sectionId ?? ''}
+							onChange={sectionId => updateMutation.mutate({ id: ri.id, sectionId: sectionId || null })}
+							disabled={updateMutation.isPending}
+							options={[
+								{ label: 'Rest of recipe', value: '' },
+								...sections.map(section => ({ label: section.name, value: section.id }))
+							]}
+						/>
+					)}
 				</td>
-				<td className="px-2 py-1.5">
+				<td
+					className={cn(
+						'px-2 py-1.5 max-sm:col-span-2 max-sm:text-right max-sm:[&>div]:flex-wrap max-sm:[&>div]:justify-end',
+						!readOnly && 'max-sm:pr-10'
+					)}
+				>
 					{readOnly ? (
 						formatReadOnlyDisplay()
 					) : isSubrecipe ? (
 						<div className="flex items-center gap-1">
 							<NumberInput
+								aria-label={`Portions of ${itemName}`}
 								className="h-7 w-20 text-sm"
 								value={displayAmount}
 								onChange={e => setDisplayAmount(e.target.value)}
@@ -222,6 +246,7 @@ export const RecipeIngredientRow: FC<RecipeIngredientRowProps> = ({
 					) : (
 						<div className="flex items-center gap-1">
 							<NumberInput
+								aria-label={`Amount of ${itemName}`}
 								className="h-7 w-20 text-sm"
 								value={displayAmount}
 								onChange={e => setDisplayAmount(e.target.value)}
@@ -229,6 +254,7 @@ export const RecipeIngredientRow: FC<RecipeIngredientRowProps> = ({
 							/>
 							{hasUnits ? (
 								<Select
+									aria-label={`Unit for ${itemName}`}
 									className="h-7 w-20 font-mono text-sm"
 									value={displayUnit}
 									onChange={handleUnitChange}
@@ -259,8 +285,9 @@ export const RecipeIngredientRow: FC<RecipeIngredientRowProps> = ({
 				/>
 				<MacroCell grams={macros.kcal} macro="kcal" />
 				{!readOnly && (
-					<td className="px-1 py-1.5">
+					<td className="px-1 py-1.5 max-sm:absolute max-sm:top-0 max-sm:right-0">
 						<Button
+							aria-label={`Remove ${itemName}`}
 							variant="ghost"
 							size="icon"
 							className="size-7"
@@ -271,8 +298,8 @@ export const RecipeIngredientRow: FC<RecipeIngredientRowProps> = ({
 					</td>
 				)}
 			</tr>
-			<tr className="border-edge/30 border-b">
-				<td colSpan={readOnly ? 6 : 7} className="px-2 pb-1.5">
+			<tr className="border-edge/30 border-b max-sm:block">
+				<td colSpan={readOnly ? 6 : 7} className="px-2 pb-1.5 max-sm:block">
 					<MacroBar macros={macros} />
 					{error && <TRPCError error={error} className="mt-1" />}
 				</td>

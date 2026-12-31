@@ -2,27 +2,17 @@ import type { Recipe } from '@macromaxxing/db'
 import { AlertTriangle, ArrowLeft, ChefHat, Eye, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import {
-	Button,
-	CopyButton,
-	Input,
-	LinkButton,
-	MarkdownEditor,
-	Modal,
-	Spinner,
-	Switch,
-	TRPCError
-} from '~/components/ui'
+import { Button, CopyButton, Input, LinkButton, Modal, Spinner, Switch, TRPCError } from '~/components/ui'
 import { useDocumentTitle, useUnsavedChanges, useUser } from '~/lib'
 import { trpc } from '~/lib/trpc'
-import { GenerateInstructionsButton } from './components/GenerateInstructionsButton'
-import { HighlightedInstructions } from './components/HighlightedInstructions'
 import { PortionPanel } from './components/PortionPanel'
 import { RecipeImageUpload } from './components/RecipeImageUpload'
-import { RecipeIngredientTable } from './components/RecipeIngredientTable'
+import { RecipeSections } from './components/RecipeSections'
+import { RecipeTimes } from './components/RecipeTimes'
 import { RecipeTotalsBar } from './components/RecipeTotalsBar'
 import { useRecipeCalculations } from './hooks/useRecipeCalculations'
 import { formatRecipe } from './utils/export'
+import type { RecipeTimeValues } from './utils/format'
 
 export function RecipeEditorPage() {
 	const { id } = useParams<{ id: Recipe['id'] }>()
@@ -31,6 +21,7 @@ export function RecipeEditorPage() {
 	const { user } = useUser()
 	const userId = user?.id
 
+	const utils = trpc.useUtils()
 	const recipeQuery = trpc.recipe.get.useQuery({ id: id! }, { enabled: !!id })
 	const isOwner = recipeQuery.data?.userId === userId
 
@@ -40,7 +31,11 @@ export function RecipeEditorPage() {
 		}
 	})
 	const updateMutation = trpc.recipe.update.useMutation({
-		onSuccess: () => recipeQuery.refetch()
+		scope: id ? { id } : undefined,
+		onSuccess: recipe => {
+			utils.recipe.get.setData({ id: recipe.id }, recipe)
+			utils.recipe.list.invalidate()
+		}
 	})
 
 	const deleteMutation = trpc.recipe.delete.useMutation({
@@ -48,21 +43,17 @@ export function RecipeEditorPage() {
 	})
 
 	const [name, setName] = useState('')
-	const [instructions, setInstructions] = useState('')
-	const [hasLoadedRecipe, setHasLoadedRecipe] = useState(false)
+	const [newTimes, setNewTimes] = useState<RecipeTimeValues>({ prepMinutes: null, cookMinutes: null })
 	useDocumentTitle(name || (isNew ? 'New Recipe' : 'Recipe'))
 	const [showPublishWarning, setShowPublishWarning] = useState(false)
 	const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
 	useEffect(() => {
-		if (recipeQuery.data) {
-			setName(recipeQuery.data.name)
-			setInstructions(recipeQuery.data.instructions || '')
-			setHasLoadedRecipe(true)
-		}
-	}, [recipeQuery.data])
+		setName(recipeQuery.data?.name ?? '')
+	}, [recipeQuery.data?.name])
 
-	useUnsavedChanges(isNew && name.trim() !== '' && !createMutation.isPending && !createMutation.isSuccess)
+	const hasDraft = name.trim() !== '' || newTimes.prepMinutes != null || newTimes.cookMinutes != null
+	useUnsavedChanges(isNew && hasDraft && !createMutation.isPending && !createMutation.isSuccess)
 
 	const calculations = useRecipeCalculations(recipeQuery.data)
 
@@ -72,10 +63,21 @@ export function RecipeEditorPage() {
 	}))
 
 	const hasIngredients = (recipeQuery.data?.recipeIngredients.length ?? 0) > 0
+	const instructions = [
+		...(recipeQuery.data?.sections ?? []).map(section => section.instructions),
+		recipeQuery.data?.instructions
+	]
+		.filter(Boolean)
+		.join('\n\n')
 
 	function handleCreate() {
 		if (!name.trim()) return
-		createMutation.mutate({ name: name.trim(), instructions: instructions.trim() || undefined })
+		createMutation.mutate({ name: name.trim(), ...newTimes })
+	}
+
+	function handleTimeChange(change: Partial<RecipeTimeValues>) {
+		if (isNew) setNewTimes(times => ({ ...times, ...change }))
+		else if (isOwner) updateMutation.mutate({ id, ...change })
 	}
 
 	function handleNameBlur() {
@@ -83,21 +85,6 @@ export function RecipeEditorPage() {
 			updateMutation.mutate({ id, name: name.trim() })
 		}
 	}
-
-	useEffect(() => {
-		if (!hasLoadedRecipe) return
-		if (!id) return
-		if (!isOwner) return
-		const current = (recipeQuery.data?.instructions || '').trim()
-		const next = instructions.trim()
-		if (current === next) return
-
-		const timeout = setTimeout(() => {
-			updateMutation.mutate({ id, instructions: next === '' ? null : next })
-		}, 800)
-
-		return () => clearTimeout(timeout)
-	}, [hasLoadedRecipe, id, instructions, isOwner, recipeQuery.data?.instructions, updateMutation])
 
 	function handleCookedWeightChange(value: number | null) {
 		if (id && isOwner) updateMutation.mutate({ id, cookedWeight: value })
@@ -121,7 +108,7 @@ export function RecipeEditorPage() {
 
 	return (
 		<div className="space-y-3">
-			<div className="flex items-center gap-3">
+			<div className="flex items-center gap-3 max-sm:flex-wrap">
 				<Link to="/recipes">
 					<Button variant="ghost" size="icon">
 						<ArrowLeft className="size-4" />
@@ -130,16 +117,17 @@ export function RecipeEditorPage() {
 				{isOwner || isNew ? (
 					<Input
 						placeholder="Recipe name"
+						aria-label="Recipe name"
 						value={name}
 						onChange={e => setName(e.target.value)}
 						onBlur={handleNameBlur}
 						onKeyDown={e => {
 							if (e.key === 'Enter' && isNew) handleCreate()
 						}}
-						className="border-none bg-transparent p-0 font-semibold text-ink text-lg placeholder:text-ink-faint focus-visible:ring-0"
+						className="min-w-0 flex-1 border-none bg-transparent p-0 font-semibold text-base text-ink placeholder:text-ink-faint focus-visible:ring-0 sm:text-lg"
 					/>
 				) : (
-					<h1 className="font-semibold text-ink text-lg">{name}</h1>
+					<h1 className="min-w-0 flex-1 font-semibold text-ink text-lg [overflow-wrap:anywhere]">{name}</h1>
 				)}
 				{isNew && (
 					<Button onClick={handleCreate} disabled={!name.trim() || createMutation.isPending}>
@@ -147,7 +135,7 @@ export function RecipeEditorPage() {
 					</Button>
 				)}
 				{isOwner && (
-					<div className="ml-auto flex items-center gap-2">
+					<div className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-end">
 						{hasIngredients && (
 							<LinkButton to={`/recipes/${id}/cook`} size="sm">
 								<ChefHat className="size-4" />
@@ -178,7 +166,7 @@ export function RecipeEditorPage() {
 					</div>
 				)}
 				{!(isNew || isOwner) && (
-					<div className="ml-auto flex items-center gap-2">
+					<div className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-end">
 						{hasIngredients && (
 							<LinkButton to={`/recipes/${id}/cook`} size="sm">
 								<ChefHat className="size-4" />
@@ -193,6 +181,13 @@ export function RecipeEditorPage() {
 					</div>
 				)}
 			</div>
+
+			{(isNew || recipeQuery.data) && (
+				<RecipeTimes
+					recipe={recipeQuery.data ?? newTimes}
+					onChange={isNew || isOwner ? handleTimeChange : undefined}
+				/>
+			)}
 
 			{recipeQuery.error && <TRPCError error={recipeQuery.error} />}
 			{(createMutation.error || updateMutation.error) && (
@@ -227,49 +222,15 @@ export function RecipeEditorPage() {
 
 					{/* Left column: ingredients */}
 					<div className="min-w-0 space-y-3">
-						<RecipeIngredientTable
-							recipeId={id!}
-							recipeIngredients={recipeQuery.data.recipeIngredients}
-							ingredientMacros={calculations.ingredientMacros}
-							readOnly={!isOwner}
-						/>
-						{recipeQuery.data.recipeIngredients.length > 0 && (
-							<RecipeTotalsBar
-								totals={calculations.totals}
-								consumed={calculations.consumed}
-								discardedFat={recipeQuery.data.discardedFat}
-							/>
-						)}
-
-						<div className="space-y-1.5">
-							<div className="flex items-center justify-between">
-								<h3 className="px-1 font-semibold text-ink-muted text-xs uppercase tracking-wider">
-									Method
-								</h3>
-								{isOwner && ingredients && (
-									<GenerateInstructionsButton
-										recipeId={id!}
-										ingredients={ingredients}
-										hasExisting={instructions.trim().length > 0}
-										onGenerated={setInstructions}
-									/>
-								)}
-							</div>
-							{isOwner ? (
-								hasLoadedRecipe && (
-									<MarkdownEditor
-										value={instructions}
-										onChange={setInstructions}
-										placeholder="Add cooking instructions..."
-									/>
-								)
-							) : (
-								<HighlightedInstructions
-									markdown={instructions}
-									ingredients={recipeQuery.data.recipeIngredients}
+						<RecipeSections key={recipeQuery.data.id} recipe={recipeQuery.data} readOnly={!isOwner}>
+							{hasIngredients && (
+								<RecipeTotalsBar
+									totals={calculations.totals}
+									consumed={calculations.consumed}
+									discardedFat={recipeQuery.data.discardedFat}
 								/>
 							)}
-						</div>
+						</RecipeSections>
 					</div>
 				</div>
 			)}

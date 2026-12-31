@@ -2,29 +2,15 @@ import { Check } from 'lucide-react'
 import { type FC, useState } from 'react'
 import { cn } from '~/lib'
 import type { RouterOutput } from '~/lib/trpc'
-import { formatAmount, formatIngredientAmount } from '../utils/format'
+import { formatCookingAmount } from '../utils/format'
 
 type RecipeIngredient = RouterOutput['recipe']['get']['recipeIngredients'][number]
 
 export interface CookIngredientListProps {
 	ingredients: RecipeIngredient[]
-	batchSize: number
 }
 
-function formatScaledAmount(ri: RecipeIngredient, batchSize: number): string {
-	if (ri.subrecipe) {
-		const portions = (ri.displayAmount ?? 1) * batchSize
-		return `${formatAmount(portions)} ${portions === 1 ? 'portion' : 'portions'}`
-	}
-	if (ri.displayUnit && ri.displayAmount) {
-		const scaled = ri.displayAmount * batchSize
-		const gramsScaled = Math.round(ri.amountGrams * batchSize)
-		return `${formatIngredientAmount(scaled, ri.displayUnit)} (${gramsScaled}g)`
-	}
-	return `${Math.round(ri.amountGrams * batchSize)}g`
-}
-
-export const CookIngredientList: FC<CookIngredientListProps> = ({ ingredients, batchSize }) => {
+export const CookIngredientList: FC<CookIngredientListProps> = ({ ingredients }) => {
 	const [checked, setChecked] = useState<Set<string>>(new Set())
 
 	const toggle = (id: string) => {
@@ -48,6 +34,7 @@ export const CookIngredientList: FC<CookIngredientListProps> = ({ ingredients, b
 						<button
 							key={ri.id}
 							type="button"
+							aria-pressed={isChecked}
 							onClick={() => toggle(ri.id)}
 							className={cn(
 								'flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left transition-colors',
@@ -62,17 +49,22 @@ export const CookIngredientList: FC<CookIngredientListProps> = ({ ingredients, b
 							>
 								{isChecked && <Check className="size-3.5 text-surface-0" />}
 							</div>
-							<span className={cn('flex-1 text-sm', isChecked && 'line-through')}>
+							<span
+								className={cn(
+									'min-w-0 flex-1 text-sm [overflow-wrap:anywhere]',
+									isChecked && 'line-through'
+								)}
+							>
 								<span className="font-medium text-ink">{name}</span>
 								{preparation && <span className="text-ink-faint">{preparation}</span>}
 							</span>
 							<span
 								className={cn(
-									'shrink-0 font-mono text-ink-muted text-sm tabular-nums',
+									'max-w-2/5 shrink-0 text-right font-mono text-ink-muted text-sm tabular-nums',
 									isChecked && 'line-through'
 								)}
 							>
-								{formatScaledAmount(ri, batchSize)}
+								{formatCookingAmount(ri)}
 							</span>
 						</button>
 					)

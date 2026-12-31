@@ -293,6 +293,8 @@ export interface JsonLdRecipe {
 	ingredientStrings: string[]
 	instructions: string
 	servings: number | null
+	prepMinutes: number | null
+	cookMinutes: number | null
 	image: HttpsUrl | null
 }
 
@@ -351,6 +353,8 @@ function findRecipeInJsonLd(data: unknown): JsonLdRecipe | null {
 			ingredientStrings,
 			instructions: normalizeInstructions(obj.recipeInstructions),
 			servings: parseServings(obj.recipeYield),
+			prepMinutes: parseDurationMinutes(obj.prepTime),
+			cookMinutes: parseDurationMinutes(obj.cookTime),
 			image: image as HttpsUrl | null
 		}
 	}
@@ -371,6 +375,17 @@ function normalizeInstructions(instructions: unknown): string {
 			.join('\n')
 	}
 	return ''
+}
+
+function parseDurationMinutes(value: unknown): number | null {
+	if (typeof value !== 'string') return null
+	const duration = value.trim().replace(',', '.')
+	if (duration === 'P' || duration.endsWith('T')) return null
+	const match = duration.match(/^P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?)$/)
+	if (!match) return null
+	const [, weeks, days, hours, minutes, seconds] = match.map(part => Number(part ?? 0))
+	const total = ((weeks * 7 + days) * 24 + hours) * 60 + minutes + Math.round(seconds / 60)
+	return Number.isSafeInteger(total) ? total : null
 }
 
 function parseServings(yieldValue: unknown): number | null {

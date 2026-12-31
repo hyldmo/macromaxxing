@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router'
 import { Button, Input, Modal, Spinner, Textarea, TRPCError } from '~/components/ui'
 import { cn, useUser } from '~/lib'
 import { trpc } from '~/lib/trpc'
-import { formatIngredientAmount, getAllUnits } from '../utils/format'
+import { formatIngredientAmount, getAllUnits, type RecipeTimeValues } from '../utils/format'
+import { RecipeTimes } from './RecipeTimes'
 
 export interface RecipeImportDialogProps {
 	open: boolean
@@ -30,6 +31,7 @@ export const RecipeImportDialog: FC<RecipeImportDialogProps> = ({ open, onClose 
 
 	// Preview state
 	const [recipeName, setRecipeName] = useState('')
+	const [times, setTimes] = useState<RecipeTimeValues>({ prepMinutes: null, cookMinutes: null })
 	const [ingredients, setIngredients] = useState<ParsedIngredient[]>([])
 	const [instructions, setInstructions] = useState('')
 	const [servings, setServings] = useState<number | null>(null)
@@ -88,6 +90,7 @@ export const RecipeImportDialog: FC<RecipeImportDialogProps> = ({ open, onClose 
 			text: mode === 'text' ? text.trim() : undefined
 		})
 		setRecipeName(result.name)
+		setTimes({ prepMinutes: result.prepMinutes, cookMinutes: result.cookMinutes })
 		setIngredients(result.ingredients)
 		setInstructions(result.instructions)
 		setServings(result.servings)
@@ -132,6 +135,7 @@ export const RecipeImportDialog: FC<RecipeImportDialogProps> = ({ open, onClose 
 			// 1. Create recipe
 			const recipe = await createRecipe.mutateAsync({
 				name: recipeName,
+				...times,
 				instructions: instructions || undefined,
 				sourceUrl: mode === 'url' ? url.trim() : null
 			})
@@ -301,6 +305,11 @@ export const RecipeImportDialog: FC<RecipeImportDialogProps> = ({ open, onClose 
 							<span className="text-ink-muted text-xs">Name</span>
 							<Input value={recipeName} onChange={e => setRecipeName(e.target.value)} />
 						</div>
+
+						<RecipeTimes
+							recipe={times}
+							onChange={change => setTimes(current => ({ ...current, ...change }))}
+						/>
 
 						<div className="space-y-1">
 							<span className="text-ink-muted text-xs">Ingredients ({ingredients.length})</span>

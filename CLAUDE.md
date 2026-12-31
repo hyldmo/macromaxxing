@@ -123,11 +123,12 @@ src/
                                             #   PreparationInput, RecipeImportDialog, PremadeDialog, RecipeCard,
                                             #   RecipeImageUpload, SubrecipeExpandedRows, HighlightedInstructions,
                                             #   BatchMultiplierPills, CookIngredientList, CookInstructionSteps,
-                                            #   CookPortionSummary
+                                            #   CookPortionSummary, RecipeSections, RecipeMethod, RecipeTimes
       hooks/useRecipeCalculations.ts        # Derives totals, per-portion, per-100g from ingredients + cooked weight
       utils/macros.ts                       # Re-export of @macromaxxing/db/macros (lives there so
                                             #   recipe.search can price a portion server-side)
       utils/format.ts                       # Number/unit formatting helpers
+      utils/sections.ts                     # Groups ingredients with their steps for editing, cooking and copying
     ingredients/
       components/IngredientForm.tsx          # Add/edit ingredient form
       components/MacroInput.tsx              # Macro number input
@@ -360,12 +361,14 @@ ingredients(id typeid:ing, userId, name, protein/carbs/fat/kcal/fiber per 100g r
     -- the ~140g of flesh, not the ~200g fruit with skin and pit. Volume units (ml/tsp/tbsp/dl/cup)
     -- are NOT stored — they're derived from `ingredients.density` (see packages/db/units.ts)
 
-recipes(id typeid:rcp, userId, name, instructions?, cookedWeight?, discardedFat? -- grams of rendered fat
+recipes(id typeid:rcp, userId, name, instructions?, prepMinutes?, cookMinutes?,
+        cookedWeight?, discardedFat? -- grams of rendered fat
         -- left in the pan; calculateRecipeMacros subtracts it (fat + 9 kcal/g) from every consumed-macro
         -- surface, portionSize?, isPublic, sourceUrl?, image?)
   -- No `type` column: every row is a recipe someone authored. Bare ingredients and packaged products
   -- used to be stored here as wrapper recipes; both are ingredients now (see Meal Plans)
-  → recipeIngredients(id typeid:rci, recipeId, ingredientId?, subrecipeId?, amountGrams, displayUnit?, displayAmount?, preparation?, sortOrder)
+  → recipeSections(id typeid:rcs, recipeId, name, instructions?, sortOrder)
+  → recipeIngredients(id typeid:rci, recipeId, sectionId?, ingredientId?, subrecipeId?, amountGrams, displayUnit?, displayAmount?, preparation?, sortOrder)
 
 mealPlans(id typeid:mpl, userId, name? -- null reads as its week number, weekStart?: 'YYYY-MM-DD' Monday -- null = reusable template)
   → mealPlanInventory(id typeid:mpi, mealPlanId, recipeId?, ingredientId?, totalPortions)
@@ -479,6 +482,7 @@ trpc.recipe.list                            # Library page feed (infinite query)
 trpc.recipe.search                          # Lean picker feed: SQL name match, per-portion macros computed
                                             #   server-side, NO nested ingredients. Filters: search, limit/offset.
                                             #   Use for "find a recipe to log/plan".
+trpc.recipe.addSection/updateSection/removeSection
 trpc.recipe.addIngredient/updateIngredient/removeIngredient
 trpc.recipe.addSubrecipe                    # Add recipe as subrecipe component (with cycle detection)
 trpc.ingredient.list/create/update/delete/findOrCreate/batchFindOrCreate
@@ -551,7 +555,8 @@ trpc.settings.chatgptModels/setChatGPTModel  # The connected plan's live model c
 trpc.settings.disconnectChatGPT              # Revoke the grant at OpenAI (best effort) and delete it
 trpc.ai.lookup                              # Returns { protein, carbs, fat, kcal, fiber, density, units[], source } per 100g
 trpc.ai.estimateCookedWeight                # Returns { cookedWeight } based on ingredients + instructions
-trpc.ai.parseRecipe                         # Parses recipe from URL (JSON-LD → AI fallback) or text (AI); returns imageUrl
+trpc.ai.generateInstructions                # Returns steps for the editor to save on the recipe or section
+trpc.ai.parseRecipe                         # Parses a URL or pasted recipe. Includes imageUrl and explicit prep and cook times.
 trpc.ai.parseProduct                        # Parses product nutrition from URL (JSON-LD Product → AI fallback)
 
 # Non-tRPC routes (raw Hono, multipart form data)
@@ -706,6 +711,10 @@ a connect from Settings, and the plan is the only thing it grants.
 **Packaged products ("premades")** — An ingredient with `source: 'label'` and a serving-sized `pcs` unit, created by `ingredient.addFromLabel` (PER-SERVING macros in, per-100 g out). They used to be a `type: 'premade'` recipe wrapped around exactly that ingredient, which held one fact the ingredient did not: how big a serving is. That moved to the `pcs` unit and the wrapper went away, taking with it the `source != 'label'` list filter, the `authoredIngredientSource` enum that existed only to stop agents writing invisible rows, and the "is the package one portion" special-casing in meal-plan UI. A 6-pack is `6 pcs`, so `servings` is gone too. `sourceUrl` moved onto the ingredient so a scanned product keeps its page.
 
 **Recipe images** — Single `image` column stores either an R2 object basename `{recipeId}-{uploadTimestamp}` (R2 upload at `recipes/{basename}`; legacy rows hold the bare recipe ID) or an `http*` URL (external, hotlinked). Keys are versioned per upload because replacing an image must change its URL — R2 serves `Last-Modified` without `Cache-Control`, so browsers heuristically cache a stable URL for ~10% of the object's age with no revalidation. Deletion sites only touch keys prefixed by the owning recipe's ID (`recipe.update` accepts any `rcp_*` string as `image`, so a crafted value must not delete another recipe's object). Upload/delete via raw Hono routes (`POST/DELETE /api/recipes/:id/image`) since tRPC doesn't support multipart. Frontend resolves via `getImageUrl()` from `~/lib/images`. External images show "from hostname" attribution. R2 objects are cleaned up on image removal and recipe deletion. Images extracted from JSON-LD during recipe URL imports.
+
+**Recipe sections** group ingredients with their own steps. `recipe.get` returns ordered `sections` and keeps all ingredients in one list for macro calculations. The editor and Cook mode show unassigned ingredients with the recipe's own steps after the named sections. Removing a section returns its ingredients and steps to the recipe.
+
+**Recipe times** apply to the whole recipe. `prepMinutes` and `cookMinutes` accept whole minutes from zero up. A null value means the time is unknown. The app adds the times when both are known and keeps them fixed when the cook changes the portion count.
 
 **Subrecipes** — Recipes can be added as components of other recipes. `recipeIngredients` rows have either `ingredientId` or `subrecipeId` set (never both). Subrecipe macros are derived from the child recipe's ingredients and scale with portions. Cycle detection prevents circular references.
 

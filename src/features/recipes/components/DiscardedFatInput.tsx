@@ -44,7 +44,7 @@ export const DiscardedFatInput: FC<DiscardedFatInputProps> = ({ discardedFat, on
 			</label>
 			<NumberInput
 				id={inputId}
-				placeholder="1 spoonful ≈ 8 g"
+				placeholder="1 spoonful ≈ 8"
 				value={value}
 				onChange={e => setValue(e.target.value)}
 				onBlur={handleBlur}

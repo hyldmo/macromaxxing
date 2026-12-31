@@ -6,6 +6,7 @@ import { cn, getImageUrl } from '~/lib'
 import type { RouterOutput } from '~/lib/trpc'
 import { MacroBar } from './MacroBar'
 import { MacroRing } from './MacroRing'
+import { RecipeTimes } from './RecipeTimes'
 
 type Recipe = RouterOutput['recipe']['list']['items'][number]
 
@@ -49,6 +50,7 @@ export const RecipeCard: FC<RecipeCardProps> = ({
 				<p className="text-ink-faint text-xs">
 					{`${recipe.ingredientCount} items / ${recipe.portionSize ? `${recipe.portionSize}g portion` : `${cookedWeight.toFixed(0)}g dish`}`}
 				</p>
+				<RecipeTimes recipe={recipe} />
 				<div className="mt-1 flex items-center gap-3 font-mono text-xs">
 					<span className="text-macro-protein">P {portion.protein.toFixed(0)}g</span>
 					<span className="text-macro-carbs">C {portion.carbs.toFixed(0)}g</span>

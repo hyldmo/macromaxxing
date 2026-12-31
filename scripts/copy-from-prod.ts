@@ -17,6 +17,7 @@ import type {
 	MealPlanSlot,
 	Recipe,
 	RecipeIngredient,
+	RecipeSection,
 	UserSettings,
 	Workout,
 	WorkoutExercise,
@@ -80,6 +81,10 @@ const ingredientUnits = query<IngredientUnit>(
 )
 
 const recipes = query<Recipe>(`SELECT * FROM recipes WHERE user_id = '${PROD_USER}'`, true)
+const recipeSections = query<RecipeSection>(
+	`SELECT s.* FROM recipe_sections s JOIN recipes r ON s.recipe_id = r.id WHERE r.user_id = '${PROD_USER}'`,
+	true
+)
 const recipeIngredients = query<RecipeIngredient>(
 	`SELECT ri.* FROM recipe_ingredients ri JOIN recipes r ON ri.recipe_id = r.id WHERE r.user_id = '${PROD_USER}'`,
 	true
@@ -158,6 +163,7 @@ const sql = [
 	buildInserts('ingredients', remapUser(ingredients)),
 	buildInserts('ingredient_units', ingredientUnits),
 	buildInserts('recipes', remapUser(recipes)),
+	buildInserts('recipe_sections', recipeSections),
 	buildInserts('recipe_ingredients', recipeIngredients),
 	buildInserts('meal_plans', remapUser(mealPlans)),
 	buildInserts('meal_plan_inventory', mealPlanInventory),

@@ -1,4 +1,4 @@
-import type { MacrosPer100g } from '@macromaxxing/db'
+import type { MacrosPer100g, Recipe, RecipeIngredient } from '@macromaxxing/db'
 
 const FRACTIONS: [number, string][] = [
 	[0.25, '\u00BC'],
@@ -13,6 +13,16 @@ export type MacroType = keyof MacrosPer100g
 
 /** How much of a macro a screen shows: whole calories, 0.1 g on everything else */
 export const formatMacro = (value: number, macro: MacroType) => value.toFixed(macro === 'kcal' ? 0 : 1)
+
+export type RecipeTimeValues = Pick<Recipe, 'prepMinutes' | 'cookMinutes'>
+
+export function formatRecipeTimes({ prepMinutes, cookMinutes }: RecipeTimeValues) {
+	const parts = []
+	if (prepMinutes != null) parts.push(`Prep ${prepMinutes} min`)
+	if (cookMinutes != null) parts.push(`Cook ${cookMinutes} min`)
+	if (prepMinutes != null && cookMinutes != null) parts.push(`Total ${prepMinutes + cookMinutes} min`)
+	return parts.join(' · ')
+}
 
 /** Format a numeric amount with nice fractions (½, ¼, ¾, ⅓, ⅔) */
 export function formatAmount(value: number): string {
@@ -38,6 +48,16 @@ export function formatIngredientAmount(amount: number, unit: string): string {
 	const formatted = formatAmount(amount)
 	if (unit === 'pcs') return formatted
 	return `${formatted} ${unit}`
+}
+
+export function formatCookingAmount(row: RecipeIngredient): string {
+	const grams = `${Math.round(row.amountGrams)}g`
+	if (row.subrecipeId) {
+		const portions = row.displayAmount ?? 1
+		return `${formatAmount(portions)} ${portions === 1 ? 'portion' : 'portions'}`
+	}
+	if (!(row.displayUnit && row.displayAmount)) return grams
+	return `${formatIngredientAmount(row.displayAmount, row.displayUnit)} (${grams})`
 }
 
 // Unit math is shared with the server (`mealPlan.logMeal` resolves `{ amount, unit }` the same way),
